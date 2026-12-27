@@ -1,0 +1,260 @@
+"""Headless integration tests. All inputs, accounts and launchers are doubles."""
+
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, call, patch
+
+import cv2
+import numpy as np
+from PySide6.QtCore import QObject, QPoint, Qt, QThreadPool, Signal
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDialog, QSlider
+
+from docklink import capture, demo, steam, ui
+from docklink.library import Library
+from docklink.widgets import CropDialog
+
+
+class FakeInput(QObject):
+    frame = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.start = Mock()
+        self.stop = Mock()
+
+
+class AppTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
+            cls.app = QApplication.instance() or QApplication([])
+        cls.frames, cls.templates = demo.make_demo()
+
+    def setUp(self):
+        # Replace both the UI entry points and the multimedia constructors
+        # before creating a window. Even a stray direct call cannot use a device.
+        guards = patch.multiple(
+            capture,
+            QMediaDevices=Mock(),
+            QCamera=Mock(),
+            QMediaCaptureSession=Mock(),
+            QVideoSink=Mock(),
+        )
+        guards.start()
+        self.addCleanup(guards.stop)
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.lib = Library(self.root / "本地资料")
+        self.device = ("f00d", "Synthetic HDMI")
+        self.inputs = Mock(return_value=[self.device])
+        self.steam = Mock(spec=steam)
+        self.ask = Mock(return_value=False)
+        self.warning = Mock()
+        self.enterContext(
+            patch.multiple(
+                ui,
+                Capture=FakeInput,
+                list_devices=self.inputs,
+                steam=self.steam,
+                confirm=self.ask,
+                QMessageBox=self.warning,
+                QFileDialog=Mock(),
+                holder_path=Mock(return_value=self.root / "FakeHolder.exe"),
+            )
+        )
+        self.window = ui.Window(self.lib, tray=False)
+        self.addCleanup(self.window.close)
+
+    def tearDown(self):
+        self.window.close()
+        self.drain()
+        self.assertEqual(self.warning.mock_calls, [])
+        self.assertEqual(capture.QMediaDevices.mock_calls, [])
+        capture.QCamera.assert_not_called()
+        capture.QMediaCaptureSession.assert_not_called()
+        capture.QVideoSink.assert_not_called()
+
+    def drain(self):
+        self.assertTrue(QThreadPool.globalInstance().waitForDone(5000))
+        self.app.processEvents()
+        self.assertIsNone(self.window.job)
+
+    def offline(self):
+        self.inputs.assert_not_called()
+        self.window.capture.start.assert_not_called()
+        self.assertEqual(self.steam.mock_calls, [])
+        self.assertFalse(self.window.publish.isEnabled())
+        self.assertFalse(self.window.publish.isChecked())
+
+    def test_startup_and_full_demo_remain_offline(self):
+        w = self.window
+        self.assertEqual(w.mode, "off")
+        self.assertFalse(w.start_btn.isEnabled())
+        for tab in w.tabs:
+            tab.click()
+        self.offline()
+        w.try_btn.click()
+        w.demo_timer.stop()
+        # Advance the actual demo without waiting for its wall-clock timer.
+        seen = []
+        for _ in range(6 * len(demo.SEQUENCE)):
+            w.demo_step()
+            if not seen or seen[-1] != w.current:
+                seen.append(w.current)
+        self.assertEqual(seen, [None, "a", "b", None])
+        self.assertFalse(w.view.pix.isNull())
+        w.publish.setChecked(True)  # even programmatic activation is rejected
+        self.offline()
+        self.assertFalse(self.lib.root.exists())
+        w.stop_btn.click()
+        self.assertIsNone(w.view.pix)
+
+    def test_import_drag_crop_save_and_reopen(self):
+        w = self.window
+        path = self.root / "模拟画面.png"
+        path.write_bytes(cv2.imencode(".png", self.frames["a"])[1].tobytes())
+        ui.QFileDialog.getOpenFileName.return_value = (str(path), "")
+        w.load_btn.click()
+        self.assertEqual(w.mode, "file")
+        self.assertIsNone(w.current)
+        self.assertFalse(self.lib.root.exists())
+
+        def drag(dialog):
+            dialog.game.setEditText("星港飞行")
+            dialog.picture.resize(768, 580)  # exercise letterbox coordinates
+            origin = dialog.picture.box().topLeft()
+            QTest.mousePress(dialog.picture, Qt.LeftButton, pos=origin + QPoint(540, 286))
+            QTest.mouseRelease(dialog.picture, Qt.LeftButton, pos=origin + QPoint(228, 146))
+            dialog.commit()
+            return dialog.result()
+
+        with patch.object(CropDialog, "exec", drag):
+            w.crop_btn.click()
+        saved = Library(self.lib.root)
+        self.assertEqual(len(saved.games), 1)
+        key = next(iter(saved.games))
+        self.assertEqual(saved.games[key], "星港飞行")
+        self.assertEqual(w.current, key)
+        self.assertEqual(w.crops.count(), 1)
+        self.assertFalse(w.crops.item(0).icon().isNull())
+        (template,) = saved.load_templates()
+        np.testing.assert_array_equal(template.image, self.frames["a"][146:286, 228:540])
+        self.assertEqual(len(list(self.lib.root.rglob("*.png"))), 1)
+        reopened = ui.Window(saved, tray=False)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.mode, "off")
+        reopened.load_file(path)
+        self.assertEqual(reopened.now.text(), "星港飞行")
+        self.assertFalse(reopened.publish.isEnabled())
+        reopened.capture.start.assert_not_called()
+        self.offline()
+
+    def test_cropping_history_and_invalid_area(self):
+        dialog = CropDialog(self.window, self.frames["b"], self.lib)
+        dialog.set_history([self.frames["a"], self.frames["b"]])
+        dialog.game.setEditText("临时游戏")
+        dialog.picture.start, dialog.picture.end = (0.2, 0.3), (0.21, 0.31)
+        dialog.commit()
+        self.assertEqual(dialog.result(), QDialog.Rejected)
+        self.assertEqual(self.lib.games, {})
+        self.assertFalse(self.lib.items)
+        dialog.findChild(QSlider).setValue(0)
+        self.assertIs(dialog.frame, self.frames["a"])
+        self.assertIsNone(dialog.picture.selection())
+        dialog.role.setCurrentIndex(dialog.role.findData("idle"))
+        self.assertFalse(dialog.game.isEnabled())
+        self.offline()
+
+    def prepare_live(self):
+        w = self.window
+        keys = {k: self.lib.add_game(name) for k, name in demo.NAMES.items()}
+        for sample in self.templates:
+            if sample.role in ("title", "idle"):
+                self.lib.add_crop(
+                    keys.get(sample.game_id, ""),
+                    sample.role,
+                    self.frames[sample.game_id or "idle"],
+                    sample.rect,
+                )
+        w.library_changed()
+        self.lib.device = list(self.device)
+        self.lib.steam_dir, self.lib.account = str(self.root), "123"
+        (self.root / "steam.exe").touch()
+        self.steam.list_accounts.return_value = ["123"]
+        self.steam.active_account.return_value = "123"
+        bridge = self.steam.SteamBridge.return_value
+        bridge.is_running.return_value = True
+        bridge.installed.return_value = self.lib.games.copy()
+        self.offline()
+        w.refresh_btn.click()
+        self.inputs.assert_called_once()
+        w.start_btn.click()
+        self.ask.assert_called_once()
+        w.capture.start.assert_not_called()
+        self.ask.return_value = True
+        w.start_btn.click()
+        w.capture.start.assert_called_once_with(*self.device)
+        self.assertEqual(w.mode, "live")
+        self.assertFalse(w.publish.isEnabled())
+        return keys, bridge
+
+    def emit(self, key, n):
+        for _ in range(n):
+            self.window.capture.frame.emit(self.frames[key])
+            self.drain()
+
+    def test_explicit_live_arm_switch_idle_and_stop(self):
+        w = self.window
+        keys, bridge = self.prepare_live()
+        self.emit("a", 2)
+        self.assertEqual(w.current, keys["a"])
+        self.assertEqual(self.steam.mock_calls, [])
+        w.publish.click()
+        self.assertTrue(w.heartbeat.isActive())
+        bridge.play.assert_called_once_with(keys["a"])
+        self.emit("b", 2)
+        self.assertEqual(bridge.play.call_args_list, [call(keys["a"]), call(keys["b"])])
+        self.emit("idle", 3)
+        bridge.stop.assert_called_once()
+        self.emit("a", 2)
+        self.assertEqual(bridge.play.call_count, 3)
+        w.capture.frame.emit(self.frames["b"])  # result queued before stop
+        w.stop_btn.click()
+        self.drain()
+        self.assertEqual(w.mode, "off")
+        self.assertIsNone(w.last)
+        self.assertIsNone(w.current)
+        self.assertFalse(w.history)
+        self.assertFalse(w.heartbeat.isActive())
+        self.assertFalse(w.publish.isChecked())
+        bridge.close.assert_called_once()
+        bridge.sync.assert_not_called()
+        w.capture.stop.assert_called_once()
+        w.capture.frame.emit(self.frames["a"])
+        self.assertIsNone(w.last)
+        self.assertEqual(bridge.play.call_count, 3)
+
+    def test_device_failure_disarms_and_prevents_automatic_restart(self):
+        w = self.window
+        _, bridge = self.prepare_live()
+        self.emit("a", 2)
+        w.publish.click()
+        w.capture.failed.emit("模拟断开")
+        self.assertEqual(w.mode, "off")
+        self.assertFalse(w.publish.isChecked())
+        self.assertFalse(w.history)
+        bridge.close.assert_called_once()
+        restarted = ui.Window(Library(self.lib.root), tray=False)
+        self.addCleanup(restarted.close)
+        self.assertFalse(restarted.start_btn.isEnabled())
+        self.assertFalse(restarted.publish.isChecked())
+        restarted.capture.start.assert_not_called()
+        self.inputs.assert_called_once()
+        self.steam.SteamBridge.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

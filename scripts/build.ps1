@@ -1,0 +1,88 @@
+# Windows PowerShell 5.1+ with a 64-bit Python environment and PyInstaller.
+[CmdletBinding()]
+param([switch]$HolderOnly)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$build = Join-Path $root 'build'
+$dist = Join-Path $root 'dist'
+$holder = Join-Path $build 'Holder.exe'
+$bundle = Join-Path $dist 'SwitchDockLink'
+$archive = Join-Path $dist 'SwitchDockLink-windows-x64.zip'
+$previousCache = $env:PYINSTALLER_CONFIG_DIR
+
+Push-Location -LiteralPath $root
+try {
+    [void][System.IO.Directory]::CreateDirectory($build)
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
+        $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+    }
+    if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
+        throw 'The .NET Framework 4.x C# compiler (csc.exe) is required.'
+    }
+    & $compiler /nologo /target:winexe /optimize+ "/out:$holder" 'native\Holder.cs'
+    if ($LASTEXITCODE -ne 0) { throw "Holder compilation failed ($LASTEXITCODE)." }
+    if ($HolderOnly) { Write-Output $holder; return }
+
+    & python -c "import sysconfig, sys; sys.exit(sysconfig.get_platform() != 'win-amd64')"
+    if ($LASTEXITCODE -ne 0) { throw 'Use a Windows x64 Python environment.' }
+
+    # Keep --clean scoped to this project, even if other builds run concurrently.
+    $env:PYINSTALLER_CONFIG_DIR = Join-Path $build 'pyinstaller-cache'
+    $arguments = @(
+        '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir', '--windowed',
+        '--name', 'SwitchDockLink', '--specpath', $build,
+        '--workpath', (Join-Path $build 'pyinstaller'), '--distpath', $dist
+    )
+    $icon = Join-Path $build 'icon.ico'
+    & python -c "import os; os.environ['QT_QPA_PLATFORM']='offscreen'; from PySide6.QtWidgets import QApplication; from docklink.widgets import brand_icon; app=QApplication([]); raise SystemExit(not brand_icon().pixmap(128,128).save('build/icon.ico','ICO'))"
+    if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
+    if (Test-Path -LiteralPath $icon -PathType Leaf) { $arguments += @('--icon', $icon) }
+    foreach ($module in @(
+        'torch', 'torchvision', 'tensorflow', 'keras', 'scipy', 'pandas', 'sklearn',
+        'matplotlib', 'IPython', 'notebook', 'pytest', 'tkinter', 'PyQt5', 'PyQt6',
+        'PySide2', 'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets'
+    )) {
+        $arguments += @('--exclude-module', $module)
+    }
+    & python @arguments 'run.py'
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE)." }
+
+    # Package only PyInstaller's fresh output, the holder and public documents.
+    Copy-Item -LiteralPath $holder -Destination $bundle -Force
+    foreach ($folder in @('docs','licenses')) {
+        Copy-Item -LiteralPath $folder -Destination $bundle -Recurse -Force
+    }
+    # Keep non-ASCII virtual environment paths inside Python, off the console.
+    & python -c @'
+import shutil, sys, sysconfig
+from pathlib import Path
+dest = Path('dist/SwitchDockLink/licenses')
+shutil.copyfile(Path(sys.base_prefix) / 'LICENSE.txt', dest / 'Python.txt')
+sources = list(Path(sysconfig.get_path('purelib')).glob('opencv_python*.dist-info/**/LICENSE*.txt'))
+if not sources:
+    raise SystemExit('OpenCV license files not found')
+for path in sources:
+    shutil.copyfile(path, dest / ('OpenCV-' + path.name))
+'@
+    if ($LASTEXITCODE -ne 0) { throw 'License collection failed.' }
+    foreach ($document in @('LICENSE', 'README.md', 'THIRD_PARTY.md')) {
+        if (Test-Path -LiteralPath $document -PathType Leaf) {
+            Copy-Item -LiteralPath $document -Destination $bundle -Force
+        }
+    }
+    $check = Start-Process -FilePath (Join-Path $bundle 'SwitchDockLink.exe') -ArgumentList '--self-test' -WindowStyle Hidden -PassThru -Wait
+    if ($check.ExitCode -ne 0) { throw "Offline smoke test failed ($($check.ExitCode))." }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $temporary = Join-Path $dist ([System.IO.Path]::GetRandomFileName())
+    [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $bundle, $temporary, [System.IO.Compression.CompressionLevel]::Optimal, $true
+    )
+    Move-Item -LiteralPath $temporary -Destination $archive -Force
+    Write-Output $archive
+}
+finally {
+    $env:PYINSTALLER_CONFIG_DIR = $previousCache
+    Pop-Location
+}
