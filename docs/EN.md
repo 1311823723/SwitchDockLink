@@ -1,6 +1,6 @@
 # SwitchDockLink — Windows preview
 
-Display a docked Nintendo Switch 2 game's name in Steam Friends using a USB capture card and local recognition. The desktop interface is in Simplified Chinese. Version 0.2.1 includes 81 offline icon fingerprints for 53 games. No commercial game images are included.
+Display a docked Nintendo Switch 2 game's name in Steam Friends using a USB capture card and local recognition. The desktop interface is in Simplified Chinese. Version 0.3.0 includes 81 offline icon fingerprints for 53 games and optional Bluetooth enrollment. No commercial game images are included.
 
 ## Presets and your own HOME row
 
@@ -10,9 +10,22 @@ Display a docked Nintendo Switch 2 game's name in Steam Friends using a USB capt
 - For personal games, review the blue squares and suggested names. Enter missing names, uncheck unwanted rows and click **保存所选**. To add missed tiles, drag around a complete square and click **选区加为图标**. Repeat on another screenshot. A row with fewer than two complete tiles needs manual registration.
 - The marker must be on the same tile as the recognised game. After launch, show HOME briefly to trigger recognition. For automatic detection during launch, add title templates as described below. Also set up a closed-game cue to clear the previous activity on exit. A selected tile alone cannot start activity.
 
+## Optional Bluetooth enrollment (experimental)
+
+Routine monitoring only needs a capture card. An optional temporary Pro Controller can move across the menus while the capture card reads icons. This requires a compatible USB Bluetooth radio, Windows x64, an enabled Windows firewall and administrator approval. Devices using that radio will disconnect. Keep a wired input available. The first run downloads about 620 MB of [pinned components](../docklink/bluetooth/pinned.json), then reuses the verified cache in `%LOCALAPPDATA%\SwitchDockLink\bluetooth-v1`. You can remove this folder after closing the program.
+
+1. Start capture, then choose **蓝牙自动遍历**. Select the recent HOME row or the View More grid. Click **检测蓝牙**, choose a radio, confirm the checkbox and click **开始自动遍历**. This turns off Steam sharing.
+2. Wait for the prompt before entering **Controllers → Change Grip/Order**. Keep the L+R screen open and approve the Windows prompt for the helper. If needed, re-enter this menu after the controller becomes discoverable.
+3. The HOME mode automatically traverses the row. Grid mode waits for you to open View More, select the top left game and click **开始扫网格**. The controller sends only L+R, B, HOME and direction presses. It checks stable frames before every press. Scan limits include 600 icons and about 18 minutes after pairing.
+4. Wait for Windows to reclaim the radio, or use **停止并核对** to finish early. **取消并恢复** cancels the batch. Double-click names to edit them and save only the checked rows. Verify similar covers and fill any gaps manually. The running marker still needs one-time calibration. Check shortcuts and turn Steam sharing back on when ready.
+
+The helper checks the radio and existing USB shares. It temporarily installs usbipd-win if required, blocks inbound access to the USB forwarding port, and attempts to reverse its changes on exit, including cancellations and timeouts. Compatible existing installations are retained. No automatic reboot is requested. Peripherals may need manual reconnection. After a forced shutdown or failed recovery, check the Bluetooth toggle, Device Manager and `usbipd list` before retrying. Leave unrelated shares intact. Use screenshot enrollment whenever pairing fails.
+
+On an Intel AX201 with 720p capture, the HOME scan and adapter restoration worked after two pairing timeouts. A short sleep and wake of the console before pairing may help. No existing controller registrations need to be erased. The six-column grid has been calibrated on a console. Automatic vertical traversal has only been tested on synthetic frames. Keep the first column selected so the software can read the highlighted row without a floating title covering its artwork.
+
 ## First run
 
-1. Unzip the whole Windows package to a permanent directory. Keep SwitchDockLink.exe, Holder.exe and _internal together. For a source checkout, use the build commands below.
+1. Unzip the whole Windows package to a permanent directory. Keep SwitchDockLink.exe, Holder.exe, BluetoothLease.exe and _internal together. For a source checkout, use the build commands below.
 2. Click **离线演示** for a simulation without opening a video device or using Steam. **导入截图** imports a local screenshot for testing.
 3. Connect the dock to HDMI IN, the monitor to passthrough and the PC to USB. Close other apps using the capture card. Choose **刷新设备** (refresh), select the correct device and confirm **开始采集** (start).
 4. At a stable title screen click **从画面添加模板**. Choose one of the last 24 frames, type the desired display name, choose **游戏画面**, drag over a distinct static logo, then click **保存选区**. Repeat for each game. Verify in local preview before sharing.

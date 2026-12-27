@@ -1,0 +1,194 @@
+{
+  "7z.msi": {
+    "digest": "6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f",
+    "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.msi"
+  },
+  "bluez.deb": {
+    "digest": "c796d9f1d9c1215375d6ce972d7e7619299aa740916fec588937f0690a965a08",
+    "url": "https://deb.debian.org/debian/pool/main/b/bluez/bluez_5.66-1+deb12u2_amd64.deb"
+  },
+  "dbus-bin.deb": {
+    "digest": "7273d6f5ddcafa6bc81e319997f60e9b511a92c4414c1d4ecb05cba9e755da57",
+    "url": "https://deb.debian.org/debian/pool/main/d/dbus/dbus-bin_1.14.10-1~deb12u1_amd64.deb"
+  },
+  "dbus-daemon.deb": {
+    "digest": "d35e43de83f7df870196d292a60a56d320c47ce503bc586b30e47a192090302e",
+    "url": "https://deb.debian.org/debian/pool/main/d/dbus/dbus-daemon_1.14.10-1~deb12u1_amd64.deb"
+  },
+  "dbus-session-bus-common.deb": {
+    "digest": "b19cb8e3581d6b09ff3f46fee23de2813811353228c666c9d1ad885598062e43",
+    "url": "https://deb.debian.org/debian/pool/main/d/dbus/dbus-session-bus-common_1.14.10-1~deb12u1_all.deb"
+  },
+  "dbus-system-bus-common.deb": {
+    "digest": "2111d3d0c98ac68ee973274058447e6fab1c359fec1d4bb195f5fcc5833a19e2",
+    "url": "https://deb.debian.org/debian/pool/main/d/dbus/dbus-system-bus-common_1.14.10-1~deb12u1_all.deb"
+  },
+  "dbus-user-session.deb": {
+    "digest": "4c3aaad251f876214fadb5580dd5f4925f73838832135e6d1dab981eb963be6b",
+    "url": "https://deb.debian.org/debian/pool/main/d/dbus/dbus-user-session_1.14.10-1~deb12u1_amd64.deb"
+  },
+  "dbus.deb": {
+    "digest": "35932ffdc1ae80348e93c1263c504e62cae8a2a1476f1541ef63a9cc0a271ef9",
+    "url": "https://deb.debian.org/debian/pool/main/d/dbus/dbus_1.14.10-1~deb12u1_amd64.deb"
+  },
+  "firmware-iwlwifi.deb": {
+    "digest": "673743831cadfa3e7cf2598e87cbd2113dfdd65d65779d056c0e81c7a372ffd0",
+    "url": "https://deb.debian.org/debian/pool/non-free-firmware/f/firmware-nonfree/firmware-iwlwifi_20230210-5_all.deb"
+  },
+  "gir1.2-glib-2.0.deb": {
+    "digest": "f203b2e2a07334d26e7e8d391bdddf20c1dd3c9a43bd40f92e50d70a69c1c551",
+    "url": "https://deb.debian.org/debian/pool/main/g/gobject-introspection/gir1.2-glib-2.0_1.74.0-3_amd64.deb"
+  },
+  "guest.qcow2": {
+    "digest": "0b9e26703195625235f8981ddd93065d67a83da412d9dc26e5d8f91354c39738f5e46de19055af5e88b1c226ec06cc839e3cdd72cfcc55ca2e6538634ebcdf33",
+    "url": "https://cloud.debian.org/images/cloud/bookworm/20261217-2695/debian-12-nocloud-amd64-20261217-2695.qcow2"
+  },
+  "libasound2-data.deb": {
+    "digest": "fe0780d2d3674b2977e0acb0d48b448ad72ba1642564b7dc537f55e839984c2d",
+    "url": "https://deb.debian.org/debian/pool/main/a/alsa-lib/libasound2-data_1.2.8-1_all.deb"
+  },
+  "libasound2.deb": {
+    "digest": "44c77b076a7b11ae99712439022d822245b1994c435da564ebd320bb676faf4c",
+    "url": "https://deb.debian.org/debian/pool/main/a/alsa-lib/libasound2_1.2.8-1+b1_amd64.deb"
+  },
+  "libbluetooth3.deb": {
+    "digest": "06569496d9de5667b54bcda210ac2a35901bd4bb2b0f56397ae8160dedae4108",
+    "url": "https://deb.debian.org/debian/pool/main/b/bluez/libbluetooth3_5.66-1+deb12u2_amd64.deb"
+  },
+  "libdbus-1-3.deb": {
+    "digest": "18ee0ce5fab9f7b671e87da1e9fa18660e36e04a3402f24bdb8635e0ba1d35f6",
+    "url": "https://deb.debian.org/debian/pool/main/d/dbus/libdbus-1-3_1.14.10-1~deb12u1_amd64.deb"
+  },
+  "libdw1.deb": {
+    "digest": "ffd7b1bad982ad1afd9c2b75ab2edd18e229508df731a8f4d8443f093a91442f",
+    "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libdw1_0.188-2.1_amd64.deb"
+  },
+  "libelf1.deb": {
+    "digest": "619add379c606b3ac6c1a175853b918e6939598a83d8ebadf3bdfd50d10b3c8c",
+    "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libelf1_0.188-2.1_amd64.deb"
+  },
+  "libexpat1.deb": {
+    "digest": "2255e62fc22a86d2c544b8a3f516da9aee19383ad5742722ab4ce7f66a30dbc8",
+    "url": "https://deb.debian.org/debian/pool/main/e/expat/libexpat1_2.5.0-1+deb12u2_amd64.deb"
+  },
+  "libffi8.deb": {
+    "digest": "6d9f6c25c30efccce6d4bceaa48ea86c329a3432abb360a141f76ac223a4c34a",
+    "url": "https://deb.debian.org/debian/pool/main/libf/libffi/libffi8_3.4.4-1_amd64.deb"
+  },
+  "libgdbm6.deb": {
+    "digest": "95fe4a1336532450e67bd067892f46eaa484139919ea8d067a9ffcbf5a4bf883",
+    "url": "https://deb.debian.org/debian/pool/main/g/gdbm/libgdbm6_1.23-3_amd64.deb"
+  },
+  "libgirepository-1.0-1.deb": {
+    "digest": "2734bb29083e9b80ecdc273f9af43937b6d34900c9674e128f4abeeffc715885",
+    "url": "https://deb.debian.org/debian/pool/main/g/gobject-introspection/libgirepository-1.0-1_1.74.0-3_amd64.deb"
+  },
+  "libglib2.0-0.deb": {
+    "digest": "7ff85197685d89e150e342b29a59aab1beee400050ba7da73de81cd999ffee5a",
+    "url": "https://deb.debian.org/debian/pool/main/g/glib2.0/libglib2.0-0_2.74.6-2+deb12u9_amd64.deb"
+  },
+  "libkmod2.deb": {
+    "digest": "af63bbbfc15fbd1f254b15c393b3b95b18b18cc81348fc1b4f1c9c34b4d672d7",
+    "url": "https://deb.debian.org/debian/pool/main/k/kmod/libkmod2_30+20221128-1_amd64.deb"
+  },
+  "libncursesw6.deb": {
+    "digest": "98fa7a53dc565a38b65fb70422ad08001bf5361d8fbc74255280c329996a6bec",
+    "url": "https://deb.debian.org/debian/pool/main/n/ncurses/libncursesw6_6.4-4_amd64.deb"
+  },
+  "libnsl2.deb": {
+    "digest": "c0d83437fdb016cb289436f49f28a36be44b3e8f1f2498c7e3a095f709c0d6f8",
+    "url": "https://deb.debian.org/debian/pool/main/libn/libnsl/libnsl2_1.3.0-2_amd64.deb"
+  },
+  "libproc2-0.deb": {
+    "digest": "e82ba5d01929eafb8b9954606a3c38b0332a987c2b3432388b4ee7365e54deae",
+    "url": "https://deb.debian.org/debian/pool/main/p/procps/libproc2-0_4.0.2-3_amd64.deb"
+  },
+  "libpython3-stdlib.deb": {
+    "digest": "4e58891d5c951a1e360ed9eaa814413cb5e84deadce3f08e801ac680434c786e",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3-defaults/libpython3-stdlib_3.11.2-1+b1_amd64.deb"
+  },
+  "libpython3.11-minimal.deb": {
+    "digest": "f3beaa03994ffedacf73c43a0843d53b062d347115d8af65bee2034552a4e6f9",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11-minimal_3.11.2-6+deb12u8_amd64.deb"
+  },
+  "libpython3.11-stdlib.deb": {
+    "digest": "890b3540dad8a1ccc0deeca025db735bcc82629a76adacbe3b50fcc06ed528ca",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11-stdlib_3.11.2-6+deb12u8_amd64.deb"
+  },
+  "libreadline8.deb": {
+    "digest": "e02ebbd3701cf468dbf98d6d917fbe0325e881f07fe8b316150c8d2a64486e66",
+    "url": "https://deb.debian.org/debian/pool/main/r/readline/libreadline8_8.2-1.3_amd64.deb"
+  },
+  "libsqlite3-0.deb": {
+    "digest": "a8d78b40e9b4e422224aeebfe0e4dfc243f6acf3532490b0c05480d4283d41e2",
+    "url": "https://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.40.1-2+deb12u2_amd64.deb"
+  },
+  "libtirpc3.deb": {
+    "digest": "2a46d5a5e9486da11ffeff5740931740d6deae4f92cd6098df060dc5dff1e1c7",
+    "url": "https://deb.debian.org/debian/pool/main/libt/libtirpc/libtirpc3_1.3.3+ds-1_amd64.deb"
+  },
+  "libusb-1.0-0.deb": {
+    "digest": "0a8a6c4a7d944538f2820cbde2a313f2fe6f94c21ffece9e6f372fc2ab8072e1",
+    "url": "https://deb.debian.org/debian/pool/main/libu/libusb-1.0/libusb-1.0-0_1.0.26-1_amd64.deb"
+  },
+  "libwrap0.deb": {
+    "digest": "cbce2669a3ba4d74cfdc52b14f38014893e23d85a33d109a3422c342eefc55f8",
+    "url": "https://deb.debian.org/debian/pool/main/t/tcp-wrappers/libwrap0_7.6.q-32_amd64.deb"
+  },
+  "media-types.deb": {
+    "digest": "aaa46dcb3b39948ae2e0fdb72cfcb2f48c0b59f19785a3da8045c05eb19955dd",
+    "url": "https://deb.debian.org/debian/pool/main/m/media-types/media-types_10.0.0_all.deb"
+  },
+  "nuxbt.whl": {
+    "digest": "9da588d30a51a01604c3bc2f2ff03a32ba7c307f766b34d8e86bd7bbfe962887",
+    "url": "https://files.pythonhosted.org/packages/ce/6c/facccf0ece6c0841b037f8a2ffc3e127e0a096b4040ad30c430e60a0ab8e/nuxbt-3.3.8-py3-none-any.whl"
+  },
+  "python3-dbus.deb": {
+    "digest": "a9b43f5ebaf5527a6991d48bc2d7a201c4f388f2b19e490ba35bcfc0c71c3dc2",
+    "url": "https://deb.debian.org/debian/pool/main/d/dbus-python/python3-dbus_1.3.2-4+b1_amd64.deb"
+  },
+  "python3-gi.deb": {
+    "digest": "6cdf29f0cface26d98c767e83882f471f14ee30cad9e71f81caccd603e97274c",
+    "url": "https://deb.debian.org/debian/pool/main/p/pygobject/python3-gi_3.42.2-3+b1_amd64.deb"
+  },
+  "python3-minimal.deb": {
+    "digest": "30f9618670e686d781afbfc713eb0830c29d2819e9cb2a0488800dad6bb99faa",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3-defaults/python3-minimal_3.11.2-1+b1_amd64.deb"
+  },
+  "python3.11-minimal.deb": {
+    "digest": "4aba533f7cc5e7b93b7ff24482840e96813f5bcde9cce028395b65a0d799ccee",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/python3.11-minimal_3.11.2-6+deb12u8_amd64.deb"
+  },
+  "python3.11.deb": {
+    "digest": "cd7b10c24281416a6acb22cd23ed7391c7dddd4a3d4d4a63d37faa786639b5de",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/python3.11_3.11.2-6+deb12u8_amd64.deb"
+  },
+  "python3.deb": {
+    "digest": "33f6dafbd1a6902d9063172ec7dbd4b2225e12009e0d7ec5c933a72c2f5f3b74",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3-defaults/python3_3.11.2-1+b1_amd64.deb"
+  },
+  "qemu-setup.exe": {
+    "digest": "ce9e978ccf715a9cb987c7097ce7e99eb60567af771672eb215895943e89e3e0fa86dafa21394cd4dcfcb9b3f796515c43daa3dd1bef8983917bcc0466a6d2c8",
+    "url": "https://qemu.weilnetz.de/w64/qemu-w64-setup-20261218.exe"
+  },
+  "rfkill.deb": {
+    "digest": "8181daa03be0ef14ff5ff158c6da0d81af3933d72b8de05db1f29119d44e0958",
+    "url": "https://deb.debian.org/debian/pool/main/u/util-linux/rfkill_2.38.1-5+deb12u3_amd64.deb"
+  },
+  "usb.ids.deb": {
+    "digest": "e0435b84c22cc6dce25a5c3f009e3c9f19f1e1d0d64a664485438f5f41acbbe8",
+    "url": "https://deb.debian.org/debian/pool/main/u/usb.ids/usb.ids_2025.07.26-0+deb12u1_all.deb"
+  },
+  "usbip.deb": {
+    "digest": "b3c160d2e93b1b35d6ff6f5e91fa5f20cf82f579b6238ae12d0b519d23344c1f",
+    "url": "https://deb.debian.org/debian/pool/main/l/linux/usbip_2.0+6.1.176-1_amd64.deb"
+  },
+  "usbipd.msi": {
+    "digest": "1c984914aec944de19b64eff232421439629699f8138e3ddc29301175bc6d938",
+    "url": "https://github.com/dorssel/usbipd-win/releases/download/v5.3.0/usbipd-win_5.3.0_x64.msi"
+  },
+  "usbutils.deb": {
+    "digest": "1b60c6922fe5f121ac22b7ae164552746896604614d5822ff5b3c76260feebf9",
+    "url": "https://deb.debian.org/debian/pool/main/u/usbutils/usbutils_014-1+deb12u1_amd64.deb"
+  }
+}

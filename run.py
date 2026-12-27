@@ -17,6 +17,8 @@ from docklink.widgets import STYLE, brand_icon
 
 
 def self_test(app):
+    from docklink.bluetooth import runtime
+    from docklink.bluetooth.dialog import ScanDialog
     from docklink.enroll import HomeDialog, PresetDialog
     from docklink.prints import PRINTS
 
@@ -32,6 +34,18 @@ def self_test(app):
         valid = seen == [None, "a", "b", None] and not win.bridge and holder_path().is_file()
         picker = PresetDialog(win, win.lib)
         sheet = HomeDialog(win, win.demo_frames["a"], win.lib)
+        scan = ScanDialog(win, win.lib)
+        valid = (
+            valid
+            and not scan.start_btn.isEnabled()
+            and runtime.guard_exe().is_file()
+            and "usbipd.msi" in runtime.manifest()
+            and all(
+                (runtime.ASSETS / "guest" / f).is_file()
+                for f in ("setup.sh", "pair.sh", "gamepad.py")
+            )
+        )
+        scan.reject()
         valid = valid and picker.entries.count() == len(PRINTS) > 0 and not sheet.keys
         sheet.reject()
         picker.reject()

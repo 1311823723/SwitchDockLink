@@ -22,6 +22,11 @@ out/
 artifacts/
 captures/
 templates/
+bluetooth-v1/
+*.qcow2
+*.msi
+*.deb
+*.whl
 config.json
 settings.json
 *.png

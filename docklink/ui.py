@@ -102,6 +102,8 @@ class Window(QMainWindow):
         self.job = None
         self.bridge = None
         self.editor = None
+        self.scanner = None
+        self.exit_after_scan = False
         self.demo_timer = QTimer(self)
         self.demo_timer.setInterval(330)
         self.demo_timer.timeout.connect(self.demo_step)
@@ -224,6 +226,9 @@ class Window(QMainWindow):
         self.reason = label("从主流预设选择游戏，或用 HOME 画面批量录入。", "muted", True)
         col.addWidget(self.reason)
         col.addStretch()
+        self.scan_btn = button("蓝牙自动遍历  ·  可选", self.auto_enroll)
+        self.scan_btn.setToolTip("先开始采集，再用临时蓝牙手柄批量录入。日常识别不需要蓝牙。")
+        col.addWidget(self.scan_btn)
         self.publish = QCheckBox("同步到 Steam 好友")
         self.publish.toggled.connect(self.arm)
         col.addWidget(self.publish)
@@ -353,6 +358,7 @@ class Window(QMainWindow):
         self.load_btn.setEnabled(not live)
         self.from_file.setEnabled(not live)
         self.crop_btn.setEnabled(self.last is not None and self.mode in ("live", "file"))
+        self.scan_btn.setEnabled(live and self.last is not None)
         self.publish.setEnabled(live and self.last is not None and bool(self.lib.items))
         self.badge.setText(
             dict(off="设备未启动", demo="离线演示", live="正在采集", file="本地截图")[self.mode]
@@ -411,6 +417,9 @@ class Window(QMainWindow):
             return
         first = self.last is None
         self.last = frame
+        if self.scanner is not None and self.scanner.stage != "idle":
+            self.scanner.on_frame(frame)
+            return
         self.history.append(frame)
         if first or self.isVisible():
             self.view.display(frame)
@@ -525,6 +534,48 @@ class Window(QMainWindow):
             self.editor = None
             dlg.deleteLater()
 
+    def auto_enroll(self):
+        if self.mode != "live" or self.last is None or self.editor is not None:
+            return
+        from .bluetooth.dialog import ScanDialog
+
+        def pause():
+            self.publish.setChecked(False)
+            self.track = self.current = None
+            self.history.clear()
+            self.now.setText("正在批量录入")
+            self.reason.setText("遍历期间暂停识别和 Steam 同步。")
+
+        dlg = ScanDialog(self, self.lib)
+        self.scanner = self.editor = dlg
+        dlg.started.connect(pause)
+        try:
+            saved = dlg.exec()
+        finally:
+            self.scanner = self.editor = None
+            dlg.deleteLater()
+        if self.exit_after_scan:
+            QTimer.singleShot(0, self.close)
+        elif self.mode == "live" and dlg.stage != "idle":
+            self.view.display(self.last)
+            self.now.setText("等待画面")
+            self.reason.setText("已返回采集卡识别，Steam 同步保持关闭。")
+            if saved:
+                self.library_changed(dlg.keys[0])
+                hint = (
+                    "请检查 Steam 快捷方式。"
+                    if any(t["role"] == "badge" for t in self.lib.items)
+                    else "请启动一款游戏后按 HOME，用「HOME 批量录入」校准通用运行标记。"
+                )
+                self.notice(f"已录入 {len(dlg.keys)} 款游戏。" + hint)
+            else:
+                try:
+                    self.refresh_tracker()
+                except ERRORS as exc:
+                    self.camera_error(str(exc))
+                else:
+                    self.notice("本次没有保存图标。日常识别仅使用采集卡。")
+
     def choose_presets(self, suggestions=None):
         dlg = PresetDialog(self, self.lib, suggestions, self.last)
         self.editor = dlg
@@ -610,6 +661,11 @@ class Window(QMainWindow):
         self.controls()
 
     def closeEvent(self, event):
+        if self.scanner is not None and self.scanner.worker:
+            self.exit_after_scan = True
+            self.stop()
+            event.ignore()
+            return
         self.stop()
         if self.tray:
             self.tray.hide()

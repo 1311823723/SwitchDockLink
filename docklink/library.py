@@ -229,12 +229,19 @@ class Library:
         """Import one HOME image in a single transaction, preserving existing game IDs."""
         if not games and badge is None:
             raise ValueError("请至少选择一个游戏图标或运行中标记。")
+        titles, keys = self._resolve_names([name for name, _ in games])
+        crops = [(key, "icon", rect) for key, (_, rect) in zip(keys, games)]
+        if badge is not None:
+            crops.append(("", "badge", badge))
+        self._save_crops(frame, titles, crops)
+        return keys
+
+    def _resolve_names(self, names):
         titles = self.games.copy()
         existing = {title.strip().casefold(): key for key, title in titles.items()}
         seen = set()
         keys = []
-        crops = []
-        for name, rect in games:
+        for name in names:
             name = _clean_name(name)
             folded = name.casefold()
             if folded in seen:
@@ -245,10 +252,15 @@ class Library:
                 key = uuid4().hex
                 titles[key] = name
             keys.append(key)
-            crops.append((key, "icon", rect))
-        if badge is not None:
-            crops.append(("", "badge", badge))
-        self._save_crops(frame, titles, crops)
+        return titles, keys
+
+    def add_icons(self, games: list[tuple[str, Rect, np.ndarray]]) -> list[str]:
+        """Commit reviewed, cropped icons from multiple frames in one transaction."""
+        if not games:
+            raise ValueError("请勾选要保存的游戏并填写名称。")
+        titles, keys = self._resolve_names([name for name, _, _ in games])
+        crops = [(key, "icon", rect, crop) for key, (_, rect, crop) in zip(keys, games)]
+        self._commit_crops(titles, crops)
         return keys
 
     def _save_crops(
@@ -264,7 +276,7 @@ class Library:
             raise ValueError("请选择有效的彩色截图。")
         height, width = frame.shape[:2]
         areas = set()
-        pending = []
+        images = []
         for key, role, rect in crops:
             x, y, w, h = _validate_rect(rect)
             left, right = round(x * width), round((x + w) * width)
@@ -273,7 +285,20 @@ class Library:
             if area in areas:
                 raise ValueError("同一区域不能重复录入，请检查图标和运行中标记的位置。")
             areas.add(area)
-            crop = frame[top:bottom, left:right]
+            images.append((key, role, rect, frame[top:bottom, left:right]))
+        self._commit_crops(titles, images)
+
+    def _commit_crops(self, titles, images):
+        pending = []
+        for key, role, rect, crop in images:
+            x, y, w, h = _validate_rect(rect)
+            if (
+                not isinstance(crop, np.ndarray)
+                or crop.dtype != np.uint8
+                or crop.ndim != 3
+                or crop.shape[2] != 3
+            ):
+                raise ValueError("请提供有效的彩色图标。")
             if min(crop.shape[:2]) < 12 or cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).std() < 7:
                 label = titles.get(key, ROLES[role][0])
                 raise ValueError(f"「{label}」区域太小或接近纯色。请框住清晰、有辨识度的图案。")

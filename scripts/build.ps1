@@ -7,6 +7,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root 'build'
 $dist = Join-Path $root 'dist'
 $holder = Join-Path $build 'Holder.exe'
+$guard = Join-Path $build 'BluetoothLease.exe'
 $bundle = Join-Path $dist 'SwitchDockLink'
 $archive = Join-Path $dist 'SwitchDockLink-windows-x64.zip'
 $previousCache = $env:PYINSTALLER_CONFIG_DIR
@@ -23,7 +24,9 @@ try {
     }
     & $compiler /nologo /target:winexe /optimize+ "/out:$holder" 'native\Holder.cs'
     if ($LASTEXITCODE -ne 0) { throw "Holder compilation failed ($LASTEXITCODE)." }
-    if ($HolderOnly) { Write-Output $holder; return }
+    & $compiler /nologo /target:exe /platform:x64 /optimize+ /r:System.Management.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll "/out:$guard" 'native\BluetoothLease.cs'
+    if ($LASTEXITCODE -ne 0) { throw "Bluetooth helper compilation failed ($LASTEXITCODE)." }
+    if ($HolderOnly) { Write-Output $holder; Write-Output $guard; return }
 
     & python -c "import sysconfig, sys; sys.exit(sysconfig.get_platform() != 'win-amd64')"
     if ($LASTEXITCODE -ne 0) { throw 'Use a Windows x64 Python environment.' }
@@ -36,6 +39,11 @@ try {
         '--workpath', (Join-Path $build 'pyinstaller'), '--distpath', $dist
     )
     $icon = Join-Path $build 'icon.ico'
+    foreach ($file in @('pinned.json', 'guest/setup.sh', 'guest/pair.sh', 'guest/gamepad.py')) {
+        $source = Join-Path $root "docklink/bluetooth/$file"
+        $dest = if ($file.StartsWith('guest/')) { 'docklink/bluetooth/guest' } else { 'docklink/bluetooth' }
+        $arguments += @('--add-data', "$source;$dest")
+    }
     & python -c "import os; os.environ['QT_QPA_PLATFORM']='offscreen'; from PySide6.QtWidgets import QApplication; from docklink.widgets import brand_icon; app=QApplication([]); raise SystemExit(not brand_icon().pixmap(128,128).save('build/icon.ico','ICO'))"
     if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
     if (Test-Path -LiteralPath $icon -PathType Leaf) { $arguments += @('--icon', $icon) }
@@ -49,8 +57,9 @@ try {
     & python @arguments 'run.py'
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE)." }
 
-    # Package only PyInstaller's fresh output, the holder and public documents.
+    # Package only PyInstaller's fresh output, our two helpers and public documents.
     Copy-Item -LiteralPath $holder -Destination $bundle -Force
+    Copy-Item -LiteralPath $guard -Destination $bundle -Force
     foreach ($folder in @('docs','licenses')) {
         Copy-Item -LiteralPath $folder -Destination $bundle -Recurse -Force
     }
@@ -71,6 +80,12 @@ for path in sources:
         if (Test-Path -LiteralPath $document -PathType Leaf) {
             Copy-Item -LiteralPath $document -Destination $bundle -Force
         }
+    }
+    foreach ($document in @('README.md', 'THIRD_PARTY.md', 'docs/EN.md')) {
+        $path = Join-Path $bundle $document
+        $body = [IO.File]::ReadAllText($path)
+        $body = $body.Replace('docklink/bluetooth/pinned.json', '_internal/docklink/bluetooth/pinned.json')
+        [IO.File]::WriteAllText($path, $body, [Text.UTF8Encoding]::new($false))
     }
     $check = Start-Process -FilePath (Join-Path $bundle 'SwitchDockLink.exe') -ArgumentList '--self-test' -WindowStyle Hidden -PassThru -Wait
     if ($check.ExitCode -ne 0) { throw "Offline smoke test failed ($($check.ExitCode))." }
