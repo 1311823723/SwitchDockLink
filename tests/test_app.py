@@ -8,13 +8,19 @@ from unittest.mock import Mock, call, patch
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QObject, QPoint, Qt, QThreadPool, Signal
+from PySide6.QtCore import QModelIndex, QObject, QPoint, Qt, QThreadPool, Signal
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QSlider
 
-from docklink import capture, demo, steam, ui
+from docklink import capture, demo, enroll, steam, ui
+from docklink.home import fingerprint
 from docklink.library import Library
 from docklink.widgets import CropDialog
+
+if __package__:
+    from .test_home import home, icon
+else:  # unittest discover -s tests
+    from test_home import home, icon
 
 
 class FakeInput(QObject):
@@ -168,6 +174,136 @@ class AppTests(unittest.TestCase):
         self.assertFalse(dialog.game.isEnabled())
         self.offline()
 
+    def home_file(self, frame):
+        path = self.root / "主画面.png"
+        path.write_bytes(cv2.imencode(".png", frame)[1].tobytes())
+        ui.QFileDialog.getOpenFileName.return_value = (str(path), "")
+
+    def test_preset_picker_search_then_badge_only_without_importing_neighbours(self):
+        w = self.window
+        title = "马力欧卡丁车世界"
+        frame = home(icon(1), icon(2), icon(3), active=(0,))
+        prints = {title: (fingerprint(icon(1)),), "咚奇刚 蕉力全开": (fingerprint(icon(3)),)}
+
+        def pick(dlg):
+            dlg.search.setText("mkw")
+            visible = [item for item in dlg.items() if not item.isHidden()]
+            self.assertEqual([item.data(Qt.UserRole) for item in visible], [title])
+            visible[0].setCheckState(Qt.Checked)
+            dlg.search.setText("王泪")
+            self.assertTrue(dlg.save_btn.isEnabled())
+            dlg.save_btn.click()
+            return dlg.result()
+
+        def calibrate(dlg):
+            self.assertTrue(dlg.rows[2][0].isChecked())
+            self.assertTrue(dlg.badge_only.isEnabled())
+            dlg.badge_only.click()
+            return dlg.result()
+
+        with patch.object(ui.PresetDialog, "exec", pick):
+            w.presets_btn.click()
+        self.assertEqual(len(self.lib.games), 1)
+        self.assertFalse(w.del_crop.isEnabled())
+        self.assertIn("内置", w.crops.item(0).text())
+        again = ui.PresetDialog(w, self.lib)
+        bound = next(i for i in again.items() if i.data(Qt.UserRole) == title)
+        self.assertFalse(bound.flags() & Qt.ItemIsEnabled)
+        again.reject()
+        self.home_file(frame)
+        with (
+            patch.object(enroll, "PRINTS", prints),
+            patch("docklink.home.PRINTS", prints),
+            patch.object(ui.HomeDialog, "exec", calibrate),
+        ):
+            w.home_btn.click()
+        lib = Library(self.lib.root)
+        self.assertEqual(list(lib.games.values()), ["[NS2] " + title])
+        self.assertEqual(lib.presets, {w.current: title})
+        self.assertEqual([t.role for t in lib.load_templates()], ["badge"])
+        self.offline()
+
+    def test_home_file_mixes_presets_custom_names_and_exclusions(self):
+        w = self.window
+        self.home_file(home(icon(1), icon(2), icon(3), active=(0,)))
+        prints = {
+            "马力欧卡丁车世界": (fingerprint(icon(1)),),
+            "咚奇刚 蕉力全开": (fingerprint(icon(3)),),
+        }
+        original = []
+
+        def review(dialog):
+            original.extend((c.isChecked(), b.currentText()) for c, b, _ in dialog.rows)
+            dialog.rows[1][1].setEditText("自定义星港")
+            dialog.rows[2][0].click()
+            dialog.save_btn.click()
+            return dialog.result()
+
+        with patch.object(enroll, "PRINTS", prints), patch.object(ui.HomeDialog, "exec", review):
+            w.import_home.click()
+        ui.QFileDialog.getOpenFileName.assert_called_once()
+        self.assertEqual(w.mode, "file")
+        self.assertEqual(
+            original,
+            [(True, "[NS2] 马力欧卡丁车世界"), (False, ""), (True, "[NS2] 咚奇刚 蕉力全开")],
+        )
+        saved = Library(self.lib.root)
+        self.assertCountEqual(saved.games.values(), ["[NS2] 马力欧卡丁车世界", "自定义星港"])
+        self.assertCountEqual([t.role for t in saved.load_templates()], ["icon", "icon", "badge"])
+        self.assertEqual(saved.games[w.current], "[NS2] 马力欧卡丁车世界")
+        self.assertEqual(len(list(self.lib.root.rglob("*.png"))), 3)
+        self.assertIsNone(w.editor)
+        self.offline()
+
+    def test_home_alias_completion_reuses_existing_english_title(self):
+        title = "The Legend of Zelda: Tears of the Kingdom"
+        key = self.lib.add_game(title)
+        self.home_file(home(icon(1), icon(2)))
+
+        def complete(dialog):
+            check, box, _ = dialog.rows[0]
+            comp = box.completer()
+            comp.setCompletionPrefix("王泪")
+            self.assertEqual(comp.completionCount(), 1)
+            self.assertEqual(comp.currentCompletion(), title)
+            comp.activated[QModelIndex].emit(comp.currentIndex())
+            self.assertEqual(box.currentText(), title)
+            self.assertTrue(check.isChecked())
+            self.assertFalse(dialog.use_badge.isChecked())
+            dialog.save_btn.click()
+            return dialog.result()
+
+        with patch.object(enroll, "PRINTS", {}), patch.object(ui.HomeDialog, "exec", complete):
+            self.window.enroll_home()
+        saved = Library(self.lib.root)
+        self.assertEqual(saved.games, {key: title})
+        (template,) = saved.load_templates()
+        self.assertEqual((template.game_id, template.role), (key, "icon"))
+        self.assertIsNone(self.window.current)
+        self.assertIn("校准", self.window.msg.text())
+        self.offline()
+
+    def test_home_invalid_batch_and_cancel_write_nothing(self):
+        self.home_file(home(icon(1), icon(2), active=(1,)))
+
+        def cancel(dialog):
+            for _, box, _ in dialog.rows:
+                box.setEditText("重复名称")
+            dialog.save_btn.click()
+            self.assertEqual(dialog.result(), QDialog.Rejected)
+            self.assertIn("重复", dialog.note.text())
+            dialog.rows[1][1].setEditText("修正后取消")
+            dialog.reject()
+            return dialog.result()
+
+        with patch.object(enroll, "PRINTS", {}), patch.object(ui.HomeDialog, "exec", cancel):
+            self.window.enroll_home()
+        self.assertEqual(self.lib.games, {})
+        self.assertEqual(self.lib.items, [])
+        self.assertFalse(self.lib.root.exists())
+        self.assertIsNone(self.window.editor)
+        self.offline()
+
     def prepare_live(self):
         w = self.window
         keys = {k: self.lib.add_game(name) for k, name in demo.NAMES.items()}
@@ -236,6 +372,37 @@ class AppTests(unittest.TestCase):
         w.capture.frame.emit(self.frames["a"])
         self.assertIsNone(w.last)
         self.assertEqual(bridge.play.call_count, 3)
+
+    def test_home_registration_disarms_live_sync_until_manually_rearmed(self):
+        w = self.window
+        keys, bridge = self.prepare_live()
+        self.emit("a", 2)
+        w.publish.click()
+        bridge.play.assert_called_once_with(keys["a"])
+        source = home(icon(1), icon(2), active=(1,))
+        w.capture.frame.emit(source)
+        self.drain()
+        self.assertTrue(w.publish.isChecked())
+
+        def save(dialog):
+            dialog.rows[1][1].setEditText("新游戏")
+            dialog.save_btn.click()
+            return dialog.result()
+
+        with patch.object(enroll, "PRINTS", {}), patch.object(ui.HomeDialog, "exec", save):
+            w.home_btn.click()
+        ui.QFileDialog.getOpenFileName.assert_not_called()
+        self.assertEqual(w.mode, "live")
+        self.assertFalse(w.publish.isChecked())
+        self.assertFalse(w.heartbeat.isActive())
+        bridge.close.assert_called_once()
+        for _ in range(2):
+            w.capture.frame.emit(source)
+            self.drain()
+        self.assertEqual(w.now.text(), "新游戏")
+        bridge.play.assert_called_once_with(keys["a"])
+        bridge.sync.assert_not_called()
+        w.capture.stop.assert_not_called()
 
     def test_device_failure_disarms_and_prevents_automatic_restart(self):
         w = self.window

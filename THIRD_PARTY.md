@@ -1,5 +1,11 @@
 # Third-party components
 
+## Offline game recognition
+
+Game titles and marks belong to their respective owners. [TitleDB](https://github.com/blawar/titledb) provided references to public Nintendo eShop icon URLs for the Hong Kong and US listings. The developer-only script computes compact binary feature comparisons from those icons in memory. The app uses these offline signatures and locally supplied crops. No storefront artwork is included. The HOME menu workflow follows [Nintendo's instructions for suspending and closing software](https://en-americas-support.nintendo.com/app/answers/detail/a_id/68329/).
+
+## Dependencies
+
 SwitchDockLink's MIT license covers the project's own code. Third-party tools and libraries keep their own licenses. The Windows build uses dynamically loaded, unmodified libraries. You may replace these libraries with compatible versions and debug your modifications. Keep the applicable license texts, notices and corresponding sources available when redistributing a build.
 
 | Component | Source and notices |

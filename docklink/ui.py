@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__, demo, steam
 from .capture import Capture, list_devices
+from .enroll import HomeDialog, PresetDialog
 from .library import ROLES, Library, holder_path
 from .vision import Tracker
 from .widgets import CropDialog, Picture, button, label
@@ -179,13 +180,13 @@ class Window(QMainWindow):
         for i, b in enumerate(self.tabs):
             b.setChecked(i == index)
 
-    def page(self, heading, right):
+    def page(self, heading, *actions):
         widget = QWidget()
         self.pages.addWidget(widget)
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(24, 18, 24, 14)
         layout.setSpacing(14)
-        layout.addLayout(row(label(heading, "pageTitle"), None, right))
+        layout.addLayout(row(label(heading, "pageTitle"), None, *actions))
         return layout
 
     def build_monitor(self):
@@ -219,7 +220,7 @@ class Window(QMainWindow):
         col.addWidget(self.bar)
         self.confidence = label("模板匹配度　—", "tiny")
         col.addWidget(self.confidence)
-        self.reason = label("首次使用请先添加一款游戏的画面模板。", "muted", True)
+        self.reason = label("从主流预设选择游戏，或用 HOME 画面批量录入。", "muted", True)
         col.addWidget(self.reason)
         col.addStretch()
         self.publish = QCheckBox("同步到 Steam 好友")
@@ -232,11 +233,19 @@ class Window(QMainWindow):
         page.addLayout(body, 1)
         self.try_btn = button("离线演示", self.start_demo)
         self.load_btn = button("导入截图", self.open_image)
-        self.crop_btn = button("从画面添加模板", self.crop, "primary")
-        page.addLayout(row(self.try_btn, self.load_btn, None, self.crop_btn))
+        self.crop_btn = button("从画面添加模板", self.crop)
+        self.home_btn = button("HOME 批量录入", self.enroll_home, "primary")
+        self.presets_btn = button("主流预设", self.choose_presets)
+        page.addLayout(
+            row(self.try_btn, self.load_btn, None, self.crop_btn, self.presets_btn, self.home_btn)
+        )
 
     def build_library(self):
-        page = self.page("游戏与模板", button("添加游戏", self.add_game, "primary"))
+        page = self.page(
+            "游戏与模板",
+            button("主流预设", self.choose_presets),
+            button("添加游戏", self.add_game, "primary"),
+        )
         body = QHBoxLayout()
         body.setSpacing(16)
         left, v = card()
@@ -253,7 +262,7 @@ class Window(QMainWindow):
         v.addWidget(label("本地识别模板", "strong"))
         v.addWidget(
             label(
-                "优先截取游戏标题或独有的固定图案。识别依赖位置和大小，可为同一款游戏添加多张模板。",
+                "用 HOME 批量录入多个图标，共用一个「正在游玩」标记。也可单独添加游戏标题，直接从启动画面识别。",
                 "muted",
                 True,
             )
@@ -263,7 +272,8 @@ class Window(QMainWindow):
         v.addWidget(self.crops, 1)
         self.from_file = button("用截图添加", lambda: self.open_image(True))
         self.del_crop = button("移除模板", self.remove, "danger")
-        v.addLayout(row(self.from_file, None, self.del_crop))
+        self.import_home = button("HOME 批量录入", self.enroll_home, "primary")
+        v.addLayout(row(self.from_file, self.import_home, None, self.del_crop))
         body.addWidget(right, 1)
         page.addLayout(body, 1)
         page.addWidget(
@@ -378,7 +388,7 @@ class Window(QMainWindow):
             return
         self.stop()
         try:
-            self.track = Tracker(self.lib.load_templates())
+            self.track = Tracker(self.lib.load_templates(), presets=self.lib.presets)
             self.lib.device = list(item)
             self.lib.save()
         except ERRORS as exc:
@@ -463,7 +473,7 @@ class Window(QMainWindow):
 
     def open_image(self, edit=False):
         if self.mode == "live":
-            return
+            return False
         file, _ = QFileDialog.getOpenFileName(
             self, "选择游戏截图", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp)"
         )
@@ -477,6 +487,49 @@ class Window(QMainWindow):
             self.show_page(0)
             if edit:
                 self.crop(active)
+            return True
+        return False
+
+    def enroll_home(self):
+        if self.mode not in ("file", "live") and not self.open_image():
+            return
+        if self.last is None:
+            self.notice("请等采集卡收到画面后再试。")
+            return
+        dlg = HomeDialog(self, self.last, self.lib)
+        self.editor = dlg
+        try:
+            if dlg.exec():
+                self.library_changed(dlg.keys[0] if dlg.keys else "")
+                roles = {t["role"] for t in self.lib.items}
+                if "badge" not in roles:
+                    hint = "请启动一款游戏，按 HOME，再批量录入一次以校准运行标记。"
+                elif "idle" not in roles:
+                    hint = "请关闭游戏并添加「空闲画面」模板，用于清除状态。"
+                else:
+                    hint = "请核对识别结果和 Steam 快捷方式，确认后再开启同步。"
+                done = (
+                    f"本次已登记 {len(dlg.keys)} 款游戏。" if dlg.keys else "已保存通用运行标记。"
+                )
+                self.notice(done + hint)
+                self.show_page(0)
+        finally:
+            self.editor = None
+            dlg.deleteLater()
+
+    def choose_presets(self):
+        dlg = PresetDialog(self, self.lib)
+        self.editor = dlg
+        try:
+            if dlg.exec():
+                self.library_changed(dlg.keys[0])
+                hint = "请检查空闲模板和 Steam 快捷方式。"
+                if not any(t["role"] == "badge" for t in self.lib.items):
+                    hint = "请启动任意游戏后按 HOME，在「HOME 批量录入」中保存一次运行标记。"
+                self.notice(f"已启用 {len(dlg.keys)} 款预设。{hint}")
+        finally:
+            self.editor = None
+            dlg.deleteLater()
 
     def load_file(self, path):
         if self.mode == "live":
@@ -520,7 +573,7 @@ class Window(QMainWindow):
             return
         self.publish.setChecked(False)
         self.current = None
-        self.track = Tracker(self.lib.load_templates())
+        self.track = Tracker(self.lib.load_templates(), presets=self.lib.presets)
         if self.mode == "file":
             for _ in range(3):
                 self.render(self.track.update(self.last, monotonic()), self.lib.games)
@@ -561,7 +614,7 @@ class Window(QMainWindow):
     def refresh_library(self, key=None):
         self.games.blockSignals(True)
         self.games.clear()
-        for k, name in [*self.lib.games.items(), ("", "通用启动与空闲")]:
+        for k, name in [*self.lib.games.items(), ("", "通用标记与空闲")]:
             item = QListWidgetItem(name)
             item.setData(Qt.UserRole, k)
             self.games.addItem(item)
@@ -577,6 +630,10 @@ class Window(QMainWindow):
         self.rename.setEnabled(bool(key))
         self.remove_game.setEnabled(bool(key))
         self.crops.clear()
+        if key in self.lib.presets:
+            info = QListWidgetItem("内置图标指纹  ·  " + self.lib.presets[key])
+            info.setFlags(Qt.NoItemFlags)
+            self.crops.addItem(info)
         for t in self.lib.items:
             if t["game"] != key:
                 continue
@@ -589,9 +646,10 @@ class Window(QMainWindow):
             item = QListWidgetItem(QIcon(preview), text)
             item.setData(Qt.UserRole, t["id"])
             self.crops.addItem(item)
-        self.del_crop.setEnabled(bool(self.crops.count()))
-        if self.crops.count():
-            self.crops.setCurrentRow(0)
+        first = int(key in self.lib.presets)
+        self.del_crop.setEnabled(self.crops.count() > first)
+        if self.crops.count() > first:
+            self.crops.setCurrentRow(first)
 
     def library_changed(self, key=None):
         self.refresh_library(key)

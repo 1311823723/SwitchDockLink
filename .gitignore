@@ -26,6 +26,7 @@ config.json
 settings.json
 *.png
 !docs/preview.png
+!docs/presets.png
 *.jpeg
 *.jpg
 *.webp

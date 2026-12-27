@@ -5,6 +5,7 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
+    QCompleter,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -13,7 +14,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .library import ROLES
+from .catalog import PRESETS
+from .library import ROLES, SHARED_ROLES
 
 STYLE = """
 QWidget {color:#1b2a42; font: 10pt "Microsoft YaHei UI"; }
@@ -88,6 +90,7 @@ def button(text, action, kind=""):
 
 
 def to_pixmap(frame: np.ndarray):
+    frame = np.ascontiguousarray(frame)
     h, w = frame.shape[:2]
     return QPixmap.fromImage(
         QImage(frame.data, w, h, frame.strides[0], QImage.Format_BGR888).copy()
@@ -190,6 +193,40 @@ class Picture(QWidget):
         p.end()
 
 
+class _NameCompleter(QCompleter):
+    def pathFromIndex(self, index):
+        return index.data(Qt.DisplayRole)
+
+
+def name_box(library):
+    box = QComboBox()
+    box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    box.setMinimumContentsLength(10)
+    box.setEditable(True)
+    box.setInsertPolicy(QComboBox.NoInsert)
+    search_role = Qt.UserRole + 1
+    for key, name in library.games.items():
+        box.addItem(name, key)
+        box.setItemData(box.count() - 1, name, search_role)
+    for p in PRESETS:
+        name = library.display_name(p.name)
+        i = box.findText(name)
+        if i < 0:
+            i = box.count()
+            box.addItem(name)
+        box.setItemData(i, " ".join((name, p.name, p.english, *p.aliases)), search_role)
+        box.setItemData(i, p.english, Qt.ToolTipRole)
+    comp = _NameCompleter(box.model(), box)
+    comp.setCompletionRole(search_role)
+    comp.setCaseSensitivity(Qt.CaseInsensitive)
+    comp.setFilterMode(Qt.MatchContains)
+    comp.setCompletionMode(QCompleter.PopupCompletion)
+    box.setCompleter(comp)
+    box.setCurrentIndex(-1)
+    box.lineEdit().setPlaceholderText("搜索预设或输入自定义名称")
+    return box
+
+
 class CropDialog(QDialog):
     def __init__(self, parent, frame, library, key=None):
         super().__init__(parent)
@@ -201,12 +238,7 @@ class CropDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
         bar = QHBoxLayout()
-        self.game = QComboBox()
-        for k, name in library.games.items():
-            self.game.addItem(name, k)
-        self.game.setEditable(True)
-        self.game.setInsertPolicy(QComboBox.NoInsert)
-        self.game.lineEdit().setPlaceholderText("输入新游戏的名称，或选择已有游戏")
+        self.game = name_box(library)
         if key in library.games:
             self.game.setCurrentIndex(self.game.findData(key))
         else:
@@ -236,7 +268,7 @@ class CropDialog(QDialog):
     def update_tip(self):
         role = self.role.currentData()
         self.tip.setText(ROLES[role][1])
-        self.game.setEnabled(role not in ("launch", "idle"))
+        self.game.setEnabled(role not in SHARED_ROLES)
 
     def commit(self):
         role = self.role.currentData()

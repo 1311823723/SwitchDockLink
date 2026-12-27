@@ -12,6 +12,8 @@ from typing import Iterable
 import cv2
 import numpy as np
 
+from .home import HomeMatcher, PresetHit
+
 
 @dataclass(frozen=True)
 class Template:
@@ -52,22 +54,26 @@ def _resize(image, size):
     return cv2.resize(image, size, interpolation=mode)
 
 
+def _validate(sample: Template):
+    if sample.role not in (*_ROLES, "icon", "badge"):
+        raise ValueError(f"未知模板类型 {sample.role}")
+    if sample.role not in ("idle", "launch", "badge") and not sample.game_id:
+        raise ValueError("游戏模板缺少游戏标识")
+    if not 0 < sample.threshold <= 1:
+        raise ValueError("匹配阈值必须大于 0 且不超过 1")
+    if not _valid_image(sample.image):
+        raise ValueError("模板必须为非空的 8 位 BGR 图像")
+    x, y, w, h = sample.rect
+    if not (x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= 1.00001 and y + h <= 1.00001):
+        raise ValueError("模板矩形超出画面")
+
+
 class _Pattern:
     """Cache scaled crops once. HOME tiles can change slots within a row."""
 
     def __init__(self, sample: Template):
-        if sample.role not in _ROLES:
-            raise ValueError(f"未知模板类型 {sample.role}")
-        if sample.role not in ("idle", "launch") and not sample.game_id:
-            raise ValueError("游戏模板缺少游戏标识")
-        if not 0 < sample.threshold <= 1:
-            raise ValueError("匹配阈值必须大于 0 且不超过 1")
-        if not _valid_image(sample.image):
-            raise ValueError("模板必须为非空的 8 位 BGR 图像")
         x, y, w, h = sample.rect
-        if not (x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= 1.00001 and y + h <= 1.00001):
-            raise ValueError("模板矩形超出画面")
-        self.game = sample.game_id
+        self.game_id = sample.game_id
         self.role = sample.role
         self.threshold = sample.threshold
         width, height = _SIZE
@@ -107,13 +113,13 @@ class _Pattern:
         return best
 
 
-def _winner(scores: list[tuple[_Pattern, float]]) -> tuple[str | None, bool]:
+def _winner(scores: list[tuple[_Pattern | Template | PresetHit, float]]) -> tuple[str | None, bool]:
     """Reject near ties, even if the runner-up is just below its threshold."""
-    eligible = [(p.game, v) for p, v in scores if v >= p.threshold]
+    eligible = [(p.game_id, v) for p, v in scores if v >= p.threshold]
     if not eligible:
         return None, False
     game, value = max(eligible, key=lambda hit: hit[1])
-    if any(p.game != game and v > value - _MARGIN for p, v in scores):
+    if any(p.game_id != game and v > value - _MARGIN for p, v in scores):
         return None, True
     return game, False
 
@@ -126,10 +132,15 @@ class Tracker:
     Plain black frames are treated as a missing signal, never as launch cues.
     """
 
-    def __init__(self, templates: Iterable[Template], clear_seconds: float = 30):
+    def __init__(self, templates: Iterable[Template], clear_seconds: float = 30, *, presets=None):
         if not isfinite(clear_seconds) or clear_seconds < 0:
             raise ValueError("断流等待时间无效")
-        self._patterns = [p for p in map(_Pattern, templates) if p.variants]
+        samples = list(templates)
+        for sample in samples:
+            _validate(sample)
+        regular = (_Pattern(t) for t in samples if t.role in _ROLES)
+        self._patterns = [p for p in regular if p.variants]
+        self._home = HomeMatcher(samples, _SIZE, presets)
         self._clear = clear_seconds
         self._current = None
         self._candidate = None
@@ -160,6 +171,7 @@ class Tracker:
         if frame is not None:
             if not _valid_image(frame):
                 raise ValueError("画面必须为非空的 8 位 BGR 图像")
+            source = frame
             frame = _resize(frame, _SIZE)
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             mean, std = cv2.meanStdDev(gray)
@@ -173,8 +185,8 @@ class Tracker:
             return Reading(self._current, self._candidate, detail, 0.0)
 
         self._signal = now
-        if not self._patterns:
-            return Reading(None, None, "请添加有清晰图案的模板", 0.0)
+        if not (self._patterns or self._home.groups or self._home.badges or self._home.presets):
+            return Reading(None, None, "请打开主流预设或 HOME 批量录入", 0.0)
         hits = {role: [] for role in _ROLES}
         score = 0.0
         for p in self._patterns:
@@ -182,6 +194,9 @@ class Tracker:
             score = max(score, value)
             if value >= p.threshold - _MARGIN:
                 hits[p.role].append((p, value))
+        for icon, value in self._home.matches(gray, frame, source):
+            hits["playing"].append((icon, value))
+            score = max(score, value)
 
         # The currently running game and the highlighted tile can be different.
         selected, tied = _winner(hits["selected"])
@@ -198,6 +213,12 @@ class Tracker:
             self._expires = now + _CANDIDATE_LIFE
 
         detail = "保持已确认的游戏" if self._current else "等待识别游戏"
+        if (
+            (self._home.groups or self._home.presets)
+            and not self._home.badges
+            and not self._current
+        ):
+            detail = "请在 HOME 批量录入中校准一次运行标记"
         action = None
         if conflict or (idle and (game or launch)):
             detail = "模板冲突，暂不切换"
@@ -205,6 +226,13 @@ class Tracker:
         elif game:
             action = ("game", game)
             detail = "检测到游戏特征"
+        elif self._home.unknown is not None:
+            action = ("unknown", None)
+            self._candidate = None
+            name = self._home.unknown
+            detail = (
+                f"可在主流预设启用「{name}」" if name else "运行中的图标未确认，请用 HOME 批量录入"
+            )
         elif idle:
             action = ("idle", None)
             detail = "正在确认空闲状态"
@@ -219,7 +247,9 @@ class Tracker:
             detail = "等待启动标志"
 
         count = self._repeat("action", action)
-        if action and action[0] == "idle" and count >= 3:
+        if action and action[0] == "unknown" and count >= 3:
+            self._current = None
+        elif action and action[0] == "idle" and count >= 3:
             self._current = None
             detail = "已确认空闲"
         elif action and action[1] and count >= 2:

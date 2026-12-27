@@ -17,6 +17,9 @@ from docklink.widgets import STYLE, brand_icon
 
 
 def self_test(app):
+    from docklink.enroll import HomeDialog, PresetDialog
+    from docklink.prints import PRINTS
+
     with tempfile.TemporaryDirectory() as folder:
         win = Window(Library(Path(folder)), tray=False)
         win.start_demo()
@@ -27,6 +30,11 @@ def self_test(app):
             if win.current != seen[-1]:
                 seen.append(win.current)
         valid = seen == [None, "a", "b", None] and not win.bridge and holder_path().is_file()
+        picker = PresetDialog(win, win.lib)
+        sheet = HomeDialog(win, win.demo_frames["a"], win.lib)
+        valid = valid and picker.entries.count() == len(PRINTS) > 0 and not sheet.keys
+        sheet.reject()
+        picker.reject()
         win.close()
         app.processEvents()
     return 0 if valid else 1
