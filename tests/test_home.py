@@ -7,8 +7,8 @@ import cv2
 import numpy as np
 
 from docklink.catalog import PRESETS
-from docklink.grid import detect_tiles
-from docklink.home import find_badge, fingerprint, region, suggest
+from docklink.grid import covered_row, detect_tiles
+from docklink.home import covered_presets, find_badge, fingerprint, region, suggest
 from docklink.prints import PRINTS
 from docklink.vision import Template, Tracker
 
@@ -40,6 +40,14 @@ def home(*tiles, active=(), reverse=False, cue=False):
 
 def sample(key, role, source, box):
     return Template(key, role, region(source, box).copy(), box)
+
+
+def picker(frame):
+    result = frame.copy()
+    result[300:] = 246
+    result[341:362, 82:249] = 31
+    result[420:543, 428:831] = 65
+    return result
 
 
 def cue_template(key, role):
@@ -89,6 +97,72 @@ class HomeTests(unittest.TestCase):
             self.assertEqual(self.see(tracker, frame).current, "A")
             other = home(self.b, self.a, active=(0,))
             self.assertEqual(self.see(tracker, other).current, "B")
+
+    def test_right_shifted_label_matches_its_tile_in_both_libraries(self):
+        source = home(self.a, self.b, self.unknown)
+        tile = region(source, rect(0))
+        cv2.rectangle(tile, (78, 192), (232, 238), (0,) * 3, -1)
+        cv2.putText(
+            tile, "ACTIVE", (111, 223), cv2.FONT_HERSHEY_DUPLEX, 0.76, (255,) * 3, 2, cv2.LINE_AA
+        )
+        badge = find_badge(source, rect(0))
+        self.assertIsNotNone(badge)
+        self.assertAlmostEqual((badge[0] + badge[2] / 2) * 1280, 262, delta=5)
+        cue = sample("", "badge", source, badge)
+        local = Tracker([*self.icons, cue])
+        registered = Tracker([cue], presets={"A": "First", "B": "Second"})
+        with patch(
+            "docklink.home.PRINTS",
+            {"First": (fingerprint(self.a),), "Second": (fingerprint(self.b),)},
+        ):
+            for tracker in (local, registered):
+                self.assertEqual(self.see(tracker, source).current, "A")
+                other = home(self.a, self.b, self.unknown)
+                region(other, rect(1))[192:239, 78:233] = tile[192:239, 78:233]
+                self.assertEqual(self.see(tracker, other).current, "B")
+        single = home(tile)
+        self.assertEqual(detect_tiles(single), [])
+        self.assertEqual(self.see(Tracker([*self.icons, cue]), single).current, "A")
+        self.assertIsNone(self.see(Tracker([cue], presets={"A": "First"}), single).current)
+
+    def test_shifted_label_over_matching_dark_artwork(self):
+        dark = self.a.copy()
+        dark[153:] = 0
+        source = home(dark, self.b)
+        cv2.putText(
+            region(source, rect(0)),
+            "ACTIVE",
+            (111, 223),
+            cv2.FONT_HERSHEY_DUPLEX,
+            0.76,
+            (255,) * 3,
+            2,
+            cv2.LINE_AA,
+        )
+        badge = find_badge(source, rect(0))
+        self.assertIsNotNone(badge)
+        self.assertAlmostEqual((badge[0] + badge[2] / 2) * 1280, 262, delta=5)
+        self.assertIsNone(find_badge(home(dark, self.b), rect(0)))
+        self.assertIsNone(find_badge(source, rect(0), require_edge=True))
+
+    def test_user_picker_has_review_only_suggestions_even_when_dimmed(self):
+        frame = home(self.a, self.b, self.unknown, icon(4))
+        refs = {"A": (fingerprint(self.a),), "B": (fingerprint(self.b),)}
+        with patch("docklink.home.PRINTS", refs):
+            self.assertIsNone(covered_presets(frame))
+            for factor, scale in ((1.0, 1.0), (0.5, 0.93), (0.18, 1.0)):
+                overlay = cv2.convertScaleAbs(picker(frame), alpha=factor)
+                matrix = cv2.getRotationMatrix2D((640, 360), 0, scale)
+                overlay = cv2.warpAffine(overlay, matrix, (1280, 720))
+                boxes = covered_row(overlay)
+                self.assertEqual(len(boxes), 4)
+                self.assertTrue(all((r[1] + r[3]) * 720 < 360 - 60 * scale for r in boxes))
+                self.assertEqual(list(covered_presets(overlay)), ["A", "B"])
+                self.assertEqual(detect_tiles(overlay), [])
+                tracker = Tracker(self.samples, presets={"A": "A", "B": "B"})
+                self.assertIsNone(self.see(tracker, overlay, 5).current)
+            refs["duplicate"] = refs["A"]
+            self.assertEqual(list(covered_presets(picker(frame))), ["B"])
 
     def test_register_and_match_a_scaled_home_row_with_black_margins(self):
         matrix = cv2.getRotationMatrix2D((640, 360), 0, 0.93)

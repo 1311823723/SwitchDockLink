@@ -1,8 +1,8 @@
 """Review and register several HOME tiles from one frozen local frame."""
 
 import cv2
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -27,7 +27,7 @@ from .widgets import Picture, button, label, name_box, to_pixmap
 class PresetDialog(QDialog):
     """Activate a few preset IDs, separately from the complete offline search index."""
 
-    def __init__(self, parent, library):
+    def __init__(self, parent, library, suggestions=None, frame=None):
         super().__init__(parent)
         self.library = library
         self.keys = []
@@ -36,28 +36,42 @@ class PresetDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(12)
-        layout.addWidget(label(f"主流预设  ·  {len(PRESETS)} 款", "pageTitle"))
-        layout.addWidget(
-            label(
-                "勾选常玩的游戏。首次使用需在 HOME 批量录入中保存一次「正在游玩」标记。"
-                "预设使用图标指纹，地区封面不同时可补录本机图标。",
-                "muted",
-                True,
-            )
+        heading = f"主流预设  ·  {len(PRESETS)} 款"
+        help_text = (
+            "勾选常玩的游戏。首次使用需在 HOME 批量录入中保存一次「正在游玩」标记。"
+            "预设使用图标指纹，地区封面不同时可补录本机图标。"
         )
+        if suggestions:
+            heading = f"图标被遮挡  ·  {len(suggestions)} 款候选"
+            help_text = (
+                "仅根据露出的部分推荐，请核对后勾选。这里只启用预设，不保存画面。"
+                "退出用户选择面板，回到完整 HOME 后可录入其他图标和运行标记。"
+            )
+        layout.addWidget(label(heading, "pageTitle"))
+        layout.addWidget(label(help_text, "muted", True))
         self.search = QLineEdit()
-        self.search.setPlaceholderText("搜索中英文名或简称，例如 王泪、MKW、动森")
+        self.search.setPlaceholderText(
+            "在候选中搜索" if suggestions else "搜索中英文名或简称，例如 王泪、MKW、动森"
+        )
         layout.addWidget(self.search)
         self.entries = QListWidget()
+        self.entries.setIconSize(QSize(96, 34))
         layout.addWidget(self.entries, 1)
         enabled = set(library.presets.values())
-        for p in PRESETS:
+        catalog = {p.name: p for p in PRESETS}
+        for name in suggestions or catalog:
+            p = catalog[name]
             text = f"{p.name}    ·    {p.english}"
             saved = p.name in enabled
             item = QListWidgetItem(("已启用    " if saved else "") + text)
             item.setData(Qt.UserRole, p.name)
             item.setData(Qt.UserRole + 1, " ".join((text, *p.aliases)).casefold())
             item.setToolTip(library.display_name(p.name))
+            if suggestions:
+                strip = region(frame, suggestions[name])
+                # The picker dims the background. Only brighten the local thumbnail.
+                preview = cv2.normalize(strip, None, 0, 255, cv2.NORM_MINMAX)
+                item.setIcon(QIcon(to_pixmap(preview)))
             if saved:
                 item.setFlags(Qt.NoItemFlags)
             else:
@@ -164,7 +178,7 @@ class HomeDialog(QDialog):
         left.addWidget(self.sheet, 1)
         left.addWidget(
             label(
-                "漏掉图标时，拖框选中整个正方形。运行标记只框图标下方居中的文字和底色。",
+                "漏掉图标时，拖框选中整个正方形。运行标记只框图标下方的完整文字和底色。",
                 "tiny",
                 True,
             )
@@ -232,9 +246,9 @@ class HomeDialog(QDialog):
             self.note.setText(
                 "未定位到完整的一排图标。请框选单个图标，再点「选区加为图标」，可重复操作。"
             )
-        found = [r for rect in boxes if (r := find_badge(frame, rect))]
+        found = [(rect, r) for rect in boxes if (r := find_badge(frame, rect))]
         if len(found) == 1:
-            self.show_badge(found[0], not self.has_badge)
+            self.suggest_badge(*found[0])
 
     def add_row(self, rect):
         self.sheet.boxes.append(rect)
@@ -272,7 +286,13 @@ class HomeDialog(QDialog):
         self.rows[-1][1].setFocus()
         self.note.setText("已加到列表末尾。请填写名称，可继续框选下一个图标。")
         if self.sheet.badge is None and (badge := find_badge(self.frame, rect)):
-            self.show_badge(badge, not self.has_badge)
+            self.suggest_badge(rect, badge)
+
+    def suggest_badge(self, tile, rect):
+        confident = find_badge(self.frame, tile, require_edge=True) == rect
+        self.show_badge(rect, confident and not self.has_badge)
+        if not confident:
+            self.tip.setText("标记边缘与封面相近。请确认小图是系统的运行标记后，手动勾选保存。")
 
     def show_badge(self, rect, checked):
         self.sheet.badge = rect

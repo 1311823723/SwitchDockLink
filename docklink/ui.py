@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 from . import __version__, demo, steam
 from .capture import Capture, list_devices
 from .enroll import HomeDialog, PresetDialog
+from .home import covered_presets
 from .library import ROLES, Library, holder_path
 from .vision import Tracker
 from .widgets import CropDialog, Picture, button, label
@@ -496,6 +497,13 @@ class Window(QMainWindow):
         if self.last is None:
             self.notice("请等采集卡收到画面后再试。")
             return
+        suggestions = covered_presets(self.last)
+        if suggestions is not None:
+            if suggestions:
+                self.choose_presets(suggestions)
+            else:
+                self.notice("图标被面板遮挡。请退出用户选择面板，回到完整 HOME 后再录入。")
+            return
         dlg = HomeDialog(self, self.last, self.lib)
         self.editor = dlg
         try:
@@ -517,8 +525,8 @@ class Window(QMainWindow):
             self.editor = None
             dlg.deleteLater()
 
-    def choose_presets(self):
-        dlg = PresetDialog(self, self.lib)
+    def choose_presets(self, suggestions=None):
+        dlg = PresetDialog(self, self.lib, suggestions, self.last)
         self.editor = dlg
         try:
             if dlg.exec():

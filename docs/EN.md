@@ -1,11 +1,12 @@
 # SwitchDockLink — Windows preview
 
-Display a docked Nintendo Switch 2 game's name in Steam Friends using a USB capture card and local recognition. The desktop interface is in Simplified Chinese. Version 0.2.0 includes 81 offline icon fingerprints for 53 games. No commercial game images are included.
+Display a docked Nintendo Switch 2 game's name in Steam Friends using a USB capture card and local recognition. The desktop interface is in Simplified Chinese. Version 0.2.1 includes 81 offline icon fingerprints for 53 games. No commercial game images are included.
 
 ## Presets and your own HOME row
 
 - Open **主流预设**, search by English or Chinese name, check the games you play and click **启用所选**. Only selected games join the local library. Steam shortcuts are updated separately.
-- Start any game, press HOME and open **HOME 批量录入** with a live frame or a full 16:9 screenshot. Verify that the yellow rectangle encloses the centred Playing text against its own background. If needed, draw it yourself and choose **选区设为运行标记**. **仅保存标记** saves just this shared marker. Do this once per language and layout.
+- When the user selection panel covers the lower parts of the icons, **HOME 批量录入** can offer suggestions based on their visible tops. Review and check each match. Only the preset bindings are stored. A partial cover cannot confirm activity. Press B to dismiss the picker before saving full tiles.
+- Start any game, press HOME and open **HOME 批量录入** with a live frame or a full 16:9 screenshot. Verify that the yellow rectangle encloses the Playing text against its own background, even if it sits off-centre. When the label blends into the artwork, check **保存这个标记** after confirming the preview. If needed, draw it yourself and choose **选区设为运行标记**. **仅保存标记** saves just this shared marker. Do this once per language and layout.
 - For personal games, review the blue squares and suggested names. Enter missing names, uncheck unwanted rows and click **保存所选**. To add missed tiles, drag around a complete square and click **选区加为图标**. Repeat on another screenshot. A row with fewer than two complete tiles needs manual registration.
 - The marker must be on the same tile as the recognised game. After launch, show HOME briefly to trigger recognition. For automatic detection during launch, add title templates as described below. Also set up a closed-game cue to clear the previous activity on exit. A selected tile alone cannot start activity.
 

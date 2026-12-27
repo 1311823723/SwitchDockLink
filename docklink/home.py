@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from .grid import detect_tiles
+from .grid import covered_row, detect_tiles
 from .prints import PRINTS
 
 if TYPE_CHECKING:
@@ -57,34 +57,95 @@ def suggest(icon, signatures: dict[str, tuple[int, ...]]) -> str | None:
     return best[1] if best else None
 
 
+def covered_presets(frame):
+    """Local review only. A partial cover must never activate a game.
+
+    Compare the first four horizontal and first three vertical rows of
+    fingerprint bits. All input pixels are above the user selection panel.
+    None = no panel detected. An empty mapping means a panel with no match.
+    """
+    strips = covered_row(frame)
+    if not strips:
+        return None
+    found = {}
+    for rect in strips:
+        strip = region(frame, rect)
+        w = strip.shape[1]
+        crop = strip[
+            round(0.06 * w) : round((0.06 + 0.6 * 4 / 9) * w),
+            round(0.05 * w) : round(0.95 * w),
+        ]
+        if cv2.meanStdDev(crop)[1].max() < 6:
+            continue
+        # Float averages preserve the small gradients on a dimmed screen.
+        cells = cv2.resize(crop.astype(np.float32), (13, 4), interpolation=cv2.INTER_AREA)
+        horizontal = cells[:, :-1] > cells[:, 1:]
+        vertical = cells[:-1, :-1] > cells[1:, :-1]
+        # Full fingerprint layout: 288 horizontal bits, then 288 vertical.
+        upper = int.from_bytes(np.packbits(horizontal).tobytes())
+        lower = int.from_bytes(np.packbits(vertical).tobytes()) >> 4
+        query = (upper << 108) | lower
+
+        def distance(value):
+            visible = ((value >> 432) << 108) | ((value >> 180) & ((1 << 108) - 1))
+            return (visible ^ query).bit_count()
+
+        ranked = sorted((min(map(distance, refs)), name) for name, refs in PRINTS.items())
+        if (
+            ranked
+            and ranked[0][0] <= 55
+            and (len(ranked) == 1 or ranked[1][0] - ranked[0][0] >= 30)
+        ):
+            found[ranked[0][1]] = rect
+    return found
+
+
 @dataclass(frozen=True)
 class PresetHit:
     game_id: str
     threshold: float = 0.84
 
 
-def find_badge(frame, tile):
-    """Suggest a centred, high-contrast text strip for the user to confirm."""
+def find_badge(frame, tile, *, require_edge=False):
+    """Suggest the running label for review, including right-shifted pills."""
     icon = region(frame, tile)
     if min(icon.shape[:2]) < 80:
         return None
     gray = cv2.cvtColor(cv2.resize(icon, (240, 240)), cv2.COLOR_BGR2GRAY)
     for bg, fg in ((gray < 38, gray > 165), (gray > 218, gray < 85)):
-        # The centre of the pill has two solid margins around bright/dark text.
-        bar = bg[:, 61:179].mean(axis=1)
-        text = fg[:, 64:176].sum(axis=1)
-        for mid in range(203, 218):
-            if (
-                np.min(bar[mid - 16 : mid - 12]) > 0.94
-                and np.min(bar[mid + 12 : mid + 16]) > 0.94
-                and np.min(bar[mid - 11 : mid + 11]) > 0.22
-                and np.mean(bar[mid - 11 : mid + 11]) > 0.45
-                and np.count_nonzero(text[mid - 11 : mid + 11] >= 6) >= 10
-                and np.max(text[mid - 11 : mid + 11]) >= 18
-                and np.min(bar[mid - 30 : mid - 19]) < 0.7
-            ):
-                x, y, w, h = tile
-                return x + w * 0.25, y + h * (mid - 16) / 240, w * 0.5, h * 32 / 240
+        # A second system icon can displace the pill inside its own tile.
+        for cx in (120, 145, 95):
+            bar = bg[:, cx - 59 : cx + 59].mean(axis=1)
+            text = fg[:, cx - 56 : cx + 56].sum(axis=1)
+            for mid in range(196, 218):
+                if (
+                    np.min(bar[mid - 16 : mid - 12]) > 0.94
+                    and np.min(bar[mid + 12 : mid + 16]) > 0.94
+                    and np.min(bar[mid - 11 : mid + 11]) > 0.22
+                    and np.mean(bar[mid - 11 : mid + 11]) > 0.45
+                    and np.count_nonzero(text[mid - 11 : mid + 11] >= 6) >= 10
+                    and np.max(text[mid - 11 : mid + 11]) >= 18
+                ):
+                    # An off-centre window can look valid on dark cover art
+                    # while clipping the last characters of the label.
+                    letters = fg[mid - 11 : mid + 11, cx - 59 : cx + 59]
+                    ink = np.flatnonzero(letters.any(axis=0))
+                    if ink[0] < 4 or ink[-1] > 113 or abs(ink[0] + ink[-1] - 117) > 16:
+                        continue
+                    if np.min(bar[mid - 30 : mid - 19]) >= 0.7:
+                        # On near-black art the pill's edge may disappear.
+                        # Offer it for manual review only, never auto-select it.
+                        if require_edge:
+                            continue
+                        patch = bg[mid - 16 : mid + 16, cx - 60 : cx + 60]
+                        if (
+                            ink[-1] - ink[0] < 50
+                            or patch[:, :10].mean() < 0.97
+                            or patch[:, -10:].mean() < 0.97
+                        ):
+                            continue
+                    x, y, w, h = tile
+                    return x + w * (cx - 60) / 240, y + h * (mid - 16) / 240, w * 0.5, h * 32 / 240
     return None
 
 
@@ -124,6 +185,14 @@ class HomeMatcher:
             for shape, icons in groups.items()
         ]
 
+    @staticmethod
+    def _compare(features, icons, refs):
+        distance = np.abs(refs - features).mean(axis=1)
+        return [
+            (icons[i], max(0.0, 1.0 - float(distance[i]) / 128))
+            for i in np.flatnonzero(distance < 22)
+        ]
+
     def matches(self, gray, frame, source):
         self.unknown = None
         if not self.badges:
@@ -160,21 +229,47 @@ class HomeMatcher:
             sample = _features(tile).astype(np.int16)
             # This small vector comparison is shared across the entire library.
             # Reject similar candidates in the same way as other direct matches.
-            distance = np.abs(refs - sample).mean(axis=1)
-            for i in np.flatnonzero(distance < 22):
-                hits.append((icons[i], max(0.0, 1.0 - float(distance[i]) / 128)))
-        if hits:
+            hits.extend(self._compare(sample, icons, refs))
+        if any(score >= t.threshold for t, score in hits):
             return hits
         # Only a single calibrated badge can reach this fallback. Require a
         # complete HOME tile. Compare against *all* names so a disabled game
         # cannot be mistaken for its nearest enabled neighbour.
-        for rect in detect_tiles(source):
+        boxes = detect_tiles(source)
+        if not boxes:
+            # With just one visible icon the grid cannot be inferred. A
+            # manually supplied square is still useful at its original slot.
+            # Do not infer a new preset or clear state from that geometry.
+            for (top, width, height), icons, refs in self.groups:
+                if not 0.72 <= (cy - top) / height <= 0.98:
+                    continue
+                closest = min(
+                    (icon.rect for icon in icons),
+                    key=lambda r: abs((r[0] + r[2] / 2) * frame.shape[1] - cx),
+                )
+                if abs((closest[0] + closest[2] / 2) * frame.shape[1] - cx) <= width * 0.18:
+                    aligned = _features(region(source, closest)).astype(np.int16)
+                    hits.extend(self._compare(aligned, icons, refs))
+            return hits
+        for rect in boxes:
             x, y, w, h = rect
-            if abs((x + w / 2) * frame.shape[1] - cx) > w * frame.shape[1] * 0.09:
+            if abs((x + w / 2) * frame.shape[1] - cx) > w * frame.shape[1] * 0.18:
                 continue
             if not 0.72 < (cy / frame.shape[0] - y) / h < 0.98:
                 continue
-            best = _nearest(region(source, rect), PRINTS)
+            # The badge's centre need not coincide with the artwork's centre.
+            # Re-anchor local comparisons to the actual edges of this tile.
+            image = region(source, rect)
+            if self.groups:
+                aligned = _features(image).astype(np.int16)
+                corrected = [
+                    hit
+                    for _, icons, refs in self.groups
+                    for hit in self._compare(aligned, icons, refs)
+                ]
+                if any(score >= t.threshold for t, score in corrected):
+                    return corrected
+            best = _nearest(image, PRINTS)
             if best:
                 distance, name = best
                 if name in self.presets and distance <= 90:
@@ -183,4 +278,4 @@ class HomeMatcher:
             else:
                 self.unknown = ""
             break
-        return []
+        return hits

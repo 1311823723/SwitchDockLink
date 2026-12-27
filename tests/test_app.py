@@ -18,9 +18,9 @@ from docklink.library import Library
 from docklink.widgets import CropDialog
 
 if __package__:
-    from .test_home import home, icon
+    from .test_home import home, icon, picker, rect, region
 else:  # unittest discover -s tests
-    from test_home import home, icon
+    from test_home import home, icon, picker, rect, region
 
 
 class FakeInput(QObject):
@@ -253,6 +253,65 @@ class AppTests(unittest.TestCase):
         self.assertEqual(saved.games[w.current], "[NS2] 马力欧卡丁车世界")
         self.assertEqual(len(list(self.lib.root.rglob("*.png"))), 3)
         self.assertIsNone(w.editor)
+        self.offline()
+
+    def test_covered_home_only_enables_reviewed_presets_never_saves_partial_images(self):
+        self.home_file(picker(home(icon(1), icon(2), icon(3))))
+        prints = {
+            "马力欧卡丁车世界": (fingerprint(icon(1)),),
+            "咚奇刚 蕉力全开": (fingerprint(icon(3)),),
+        }
+
+        def review(dialog):
+            items = list(dialog.items())
+            self.assertEqual([i.data(Qt.UserRole) for i in items], list(prints))
+            self.assertEqual(dialog.chosen(), [])
+            self.assertFalse(dialog.save_btn.isEnabled())
+            items[1].setCheckState(Qt.Checked)
+            dialog.save_btn.click()
+            return dialog.result()
+
+        with patch("docklink.home.PRINTS", prints), patch.object(ui.PresetDialog, "exec", review):
+            self.window.home_btn.click()
+        saved = Library(self.lib.root)
+        self.assertEqual(list(saved.presets.values()), ["咚奇刚 蕉力全开"])
+        self.assertEqual(list(saved.games.values()), ["[NS2] 咚奇刚 蕉力全开"])
+        self.assertEqual(saved.items, [])
+        self.assertFalse(list(self.lib.root.rglob("*.png")))
+        self.assertIsNone(self.window.current)
+        self.offline()
+
+    def test_unidentified_picker_never_opens_full_crop_editor(self):
+        self.home_file(picker(home(icon(13), icon(14))))
+        with patch("docklink.home.PRINTS", {}), patch.object(ui.HomeDialog, "exec") as editor:
+            self.window.home_btn.click()
+        editor.assert_not_called()
+        self.assertIn("遮挡", self.window.msg.text())
+        self.assertFalse(self.lib.file.exists())
+        self.offline()
+
+    def test_low_contrast_marker_needs_explicit_confirmation(self):
+        tile = icon(7)
+        tile[153:] = 0
+        frame = home(tile, icon(2), icon(3), icon(4))
+        cv2.putText(
+            region(frame, rect(0)),
+            "ACTIVE",
+            (111, 223),
+            cv2.FONT_HERSHEY_DUPLEX,
+            0.76,
+            (255,) * 3,
+            2,
+            cv2.LINE_AA,
+        )
+        dlg = ui.HomeDialog(self.window, frame, self.lib)
+        self.assertTrue(dlg.use_badge.isEnabled())
+        self.assertFalse(dlg.use_badge.isChecked())
+        self.assertFalse(dlg.badge_only.isEnabled())
+        dlg.use_badge.click()
+        dlg.badge_only.click()
+        self.assertEqual([t.role for t in self.lib.load_templates()], ["badge"])
+        self.assertFalse(self.lib.games)
         self.offline()
 
     def test_home_alias_completion_reuses_existing_english_title(self):
