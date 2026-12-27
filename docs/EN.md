@@ -1,6 +1,6 @@
 # SwitchDockLink — Windows preview
 
-Display a docked Nintendo Switch 2 game's name in Steam Friends using a USB capture card and local recognition. The desktop interface is in Simplified Chinese. Version 0.3.0 includes 81 offline icon fingerprints for 53 games and optional Bluetooth enrollment. No commercial game images are included.
+Display a docked Nintendo Switch 2 game's name in Steam Friends using a USB capture card and local recognition. The desktop interface is in Simplified Chinese. Version 0.3.1 includes 81 offline icon fingerprints for 53 games and optional Bluetooth enrollment. No commercial game images are included.
 
 ## Presets and your own HOME row
 
@@ -14,10 +14,14 @@ Display a docked Nintendo Switch 2 game's name in Steam Friends using a USB capt
 
 Routine monitoring only needs a capture card. An optional temporary Pro Controller can move across the menus while the capture card reads icons. This requires a compatible USB Bluetooth radio, Windows x64, an enabled Windows firewall and administrator approval. Devices using that radio will disconnect. Keep a wired input available. The first run downloads about 620 MB of [pinned components](../docklink/bluetooth/pinned.json), then reuses the verified cache in `%LOCALAPPDATA%\SwitchDockLink\bluetooth-v1`. You can remove this folder after closing the program.
 
-1. Start capture, then choose **蓝牙自动遍历**. Select the recent HOME row or the View More grid. Click **检测蓝牙**, choose a radio, confirm the checkbox and click **开始自动遍历**. This turns off Steam sharing.
+**Bluetooth control is off by default.** Open **风险须知** to review risks without using any devices. During pairing, nearby devices may see the simulated controller and the console may retain its registration. Menu detection errors can cause unintended inputs. Keep a wired mouse or touchpad available. Use screenshot enrollment if you depend on Bluetooth for input.
+
+1. Start capture and wait for a live frame. Manually check **启用蓝牙控制** and read the notice. Click **我已了解风险，仅本次启用** to allow one attempt. Only then can you open **蓝牙自动遍历**. Choose the recent HOME row or the View More grid. Click **检测蓝牙** to list radios. Confirm the selected radio with the second checkbox, then click **开始自动遍历**. Changing radios clears this checkbox. Starting a scan turns off Steam sharing.
 2. Wait for the prompt before entering **Controllers → Change Grip/Order**. Keep the L+R screen open and approve the Windows prompt for the helper. If needed, re-enter this menu after the controller becomes discoverable.
 3. The HOME mode automatically traverses the row. Grid mode waits for you to open View More, select the top left game and click **开始扫网格**. The controller sends only L+R, B, HOME and direction presses. It checks stable frames before every press. Scan limits include 600 icons and about 18 minutes after pairing.
 4. Wait for Windows to reclaim the radio, or use **停止并核对** to finish early. **取消并恢复** cancels the batch. Double-click names to edit them and save only the checked rows. Verify similar covers and fill any gaps manually. The running marker still needs one-time calibration. Check shortcuts and turn Steam sharing back on when ready.
+
+Permission is never saved. Unchecking the box, leaving the monitor, closing enrollment, stopping capture, or ending a scan for any reason clears it. A retry requires fresh confirmation.
 
 The helper checks the radio and existing USB shares. It temporarily installs usbipd-win if required, blocks inbound access to the USB forwarding port, and attempts to reverse its changes on exit, including cancellations and timeouts. Compatible existing installations are retained. No automatic reboot is requested. Peripherals may need manual reconnection. After a forced shutdown or failed recovery, check the Bluetooth toggle, Device Manager and `usbipd list` before retrying. Leave unrelated shares intact. Use screenshot enrollment whenever pairing fails.
 

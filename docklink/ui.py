@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QProgressBar,
+    QScrollArea,
     QStackedWidget,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -103,6 +104,7 @@ class Window(QMainWindow):
         self.bridge = None
         self.editor = None
         self.scanner = None
+        self._bt_acknowledged = False
         self.exit_after_scan = False
         self.demo_timer = QTimer(self)
         self.demo_timer.setInterval(330)
@@ -179,6 +181,8 @@ class Window(QMainWindow):
             self.bring_back()
 
     def show_page(self, index):
+        if index != 0 and self.scanner is None:
+            self.reset_bluetooth()
         self.pages.setCurrentIndex(index)
         for i, b in enumerate(self.tabs):
             b.setChecked(i == index)
@@ -211,23 +215,44 @@ class Window(QMainWindow):
         body.addWidget(self.view, 1)
         panel, col = card()
         panel.setFixedWidth(280)
-        col.addWidget(label("当前游戏", "muted"))
+        col.setSpacing(8)
+        col.setContentsMargins(16, 12, 16, 12)
+        # Let long game names scroll without pushing either opt-in control off screen.
+        status = QScrollArea()
+        status.setFrameShape(QFrame.NoFrame)
+        status.setWidgetResizable(True)
+        status.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        status.setStyleSheet("QScrollArea {background:transparent;}")
+        info = QWidget()
+        details = QVBoxLayout(info)
+        details.setContentsMargins(0, 0, 0, 0)
+        details.setSpacing(6)
+        details.addWidget(label("当前游戏", "muted"))
         self.now = label("等待画面", "strong", True)
-        col.addWidget(self.now)
+        details.addWidget(self.now)
         self.candidate = label("候选游戏　—", "muted", True)
-        col.addWidget(self.candidate)
+        details.addWidget(self.candidate)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
         self.bar.setRange(0, 100)
         self.bar.setValue(0)
-        col.addWidget(self.bar)
+        details.addWidget(self.bar)
         self.confidence = label("模板匹配度　—", "tiny")
-        col.addWidget(self.confidence)
-        self.reason = label("从主流预设选择游戏，或用 HOME 画面批量录入。", "muted", True)
-        col.addWidget(self.reason)
-        col.addStretch()
-        self.scan_btn = button("蓝牙自动遍历  ·  可选", self.auto_enroll)
-        self.scan_btn.setToolTip("先开始采集，再用临时蓝牙手柄批量录入。日常识别不需要蓝牙。")
+        details.addWidget(self.confidence)
+        self.reason = label("可使用主流预设或 HOME 批量录入。", "muted", True)
+        details.addWidget(self.reason)
+        details.addStretch()
+        status.setWidget(info)
+        info.setAutoFillBackground(False)
+        col.addWidget(status, 1)
+        self.bt_enabled = QCheckBox("启用蓝牙控制")
+        self.bt_enabled.setToolTip("仅限本次批量录入。请先开始采集，再勾选并阅读风险须知。")
+        self.bt_enabled.toggled.connect(self.bluetooth_toggled)
+        self.bt_enabled.clicked.connect(self.request_bluetooth)
+        self.bt_info = button("风险须知", self.bluetooth_notice, "riskLink")
+        col.addLayout(row(self.bt_enabled, None, self.bt_info))
+        self.scan_btn = button("蓝牙自动遍历", self.auto_enroll)
+        self.scan_btn.setToolTip("收到实时画面后，请先勾选「启用蓝牙控制」并确认风险。")
         col.addWidget(self.scan_btn)
         self.publish = QCheckBox("同步到 Steam 好友")
         self.publish.toggled.connect(self.arm)
@@ -358,7 +383,8 @@ class Window(QMainWindow):
         self.load_btn.setEnabled(not live)
         self.from_file.setEnabled(not live)
         self.crop_btn.setEnabled(self.last is not None and self.mode in ("live", "file"))
-        self.scan_btn.setEnabled(live and self.last is not None)
+        self.bt_enabled.setEnabled(live and self.last is not None)
+        self.scan_btn.setEnabled(self.bluetooth_allowed())
         self.publish.setEnabled(live and self.last is not None and bool(self.lib.items))
         self.badge.setText(
             dict(off="设备未启动", demo="离线演示", live="正在采集", file="本地截图")[self.mode]
@@ -534,8 +560,56 @@ class Window(QMainWindow):
             self.editor = None
             dlg.deleteLater()
 
+    def bluetooth_allowed(self):
+        return (
+            self._bt_acknowledged
+            and self.bt_enabled.isChecked()
+            and self.mode == "live"
+            and self.last is not None
+        )
+
+    def bluetooth_toggled(self, checked):
+        # A restored or programmatically changed checkbox is never an acknowledgement.
+        if not checked and self._bt_acknowledged:
+            self.notice("本次蓝牙授权已结束。日常识别仅使用采集卡。")
+        self._bt_acknowledged = False
+        self.scan_btn.setEnabled(False)
+
+    def bluetooth_notice(self, *, enabling=False):
+        if self.editor is not None:
+            return False
+        from .bluetooth.notice import RiskDialog
+
+        dlg = RiskDialog(self, enabling=enabling)
+        self.editor = dlg
+        try:
+            return dlg.exec() == RiskDialog.DialogCode.Accepted
+        finally:
+            self.editor = None
+            dlg.deleteLater()
+
+    def request_bluetooth(self, checked):
+        if not checked:
+            return
+        ready = self.mode == "live" and self.last is not None
+        if not ready or not self.bluetooth_notice(enabling=True):
+            self.reset_bluetooth()
+            return
+        # A camera error or the tray Stop action can occur inside the modal dialog.
+        if self.mode != "live" or self.last is None or not self.bt_enabled.isChecked():
+            self.reset_bluetooth()
+            return
+        self._bt_acknowledged = True
+        self.scan_btn.setEnabled(True)
+        self.notice("仅本次允许蓝牙自动遍历。适配器仍由 Windows 使用，关闭录入窗口后授权失效。")
+
+    def reset_bluetooth(self):
+        self.bt_enabled.setChecked(False)
+        self._bt_acknowledged = False
+        self.scan_btn.setEnabled(False)
+
     def auto_enroll(self):
-        if self.mode != "live" or self.last is None or self.editor is not None:
+        if not self.bluetooth_allowed() or self.editor is not None:
             return
         from .bluetooth.dialog import ScanDialog
 
@@ -549,9 +623,11 @@ class Window(QMainWindow):
         dlg = ScanDialog(self, self.lib)
         self.scanner = self.editor = dlg
         dlg.started.connect(pause)
+        dlg.ended.connect(self.reset_bluetooth)
         try:
             saved = dlg.exec()
         finally:
+            self.reset_bluetooth()
             self.scanner = self.editor = None
             dlg.deleteLater()
         if self.exit_after_scan:
@@ -638,6 +714,7 @@ class Window(QMainWindow):
                 self.render(self.track.update(self.last, monotonic()), self.lib.games)
 
     def stop(self):
+        self.reset_bluetooth()
         if self.editor is not None:
             self.editor.reject()
         self.demo_timer.stop()
@@ -651,7 +728,7 @@ class Window(QMainWindow):
         self.history.clear()
         self.view.display(None)
         self.now.setText("等待画面")
-        self.reason.setText("请选择采集卡，或导入一张游戏截图。")
+        self.reason.setText("请选择采集卡或导入截图。")
         self.confidence.setText("模板匹配度　—")
         self.candidate.setText("候选游戏　—")
         self.bar.setValue(0)

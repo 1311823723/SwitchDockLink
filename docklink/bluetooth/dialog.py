@@ -53,6 +53,7 @@ class Names(QStyledItemDelegate):
 
 class ScanDialog(QDialog):
     started = Signal()
+    ended = Signal()
     event_received = Signal(str, object)
     found = Signal(object, str)
 
@@ -60,6 +61,8 @@ class ScanDialog(QDialog):
         super().__init__(parent)
         self.library = library
         self.worker = self.nav = None
+        self._detecting = False
+        self._dismissed = False
         self.stage = "idle"
         self.error = ""
         self.exit_requested = False
@@ -73,7 +76,7 @@ class ScanDialog(QDialog):
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(12)
         title = QHBoxLayout()
-        self.title = label("可选的蓝牙批量录入", "pageTitle")
+        self.title = label("蓝牙批量录入", "pageTitle")
         title.addWidget(self.title, 1)
         self.counter = label("尚未接管蓝牙", "pill")
         title.addWidget(self.counter)
@@ -114,7 +117,7 @@ class ScanDialog(QDialog):
                 True,
             )
         )
-        self.consent = QCheckBox("本次允许下载缺少的组件并临时独占所选蓝牙")
+        self.consent = QCheckBox("确认所选适配器，允许本次临时独占并下载缺少的组件")
         setup.addWidget(self.consent)
         setup.addStretch()
         self.stack.addWidget(self.setup)
@@ -133,7 +136,9 @@ class ScanDialog(QDialog):
         self.table.setItemDelegateForColumn(1, Names(self.table, library))
         self.table.itemChanged.connect(self.edited)
         self.stack.addWidget(self.table)
-        self.note = label("日常识别和手动录入都不需要蓝牙。", "muted", True)
+        self.note = label(
+            "仅本次授权有效。关闭窗口或结束遍历后，蓝牙控制会自动关闭。", "muted", True
+        )
         layout.addWidget(self.note)
         buttons = QHBoxLayout()
         self.cancel_btn = button("关闭", self.reject)
@@ -154,19 +159,38 @@ class ScanDialog(QDialog):
             b.setAutoDefault(False)
             b.setDefault(False)
         self.consent.toggled.connect(self.can_start)
-        self.radios.currentIndexChanged.connect(self.can_start)
+        self.radios.currentIndexChanged.connect(self.device_changed)
         self.found.connect(self.show_devices, Qt.QueuedConnection)
         self.event_received.connect(self.receive, Qt.QueuedConnection)
         self.timer = QTimer(self)
         self.timer.setInterval(220)
         self.timer.timeout.connect(self.heartbeat)
+        self.can_start()
+
+    def permitted(self):
+        parent = self.parent()
+        return (
+            not self._dismissed
+            and self.stage == "idle"
+            and parent is not None
+            and parent.bluetooth_allowed()
+        )
+
+    def device_changed(self):
+        self.consent.setChecked(False)
+        self.can_start()
 
     def detect(self):
-        self.detect_btn.setEnabled(False)
+        if not self.permitted() or self._detecting:
+            return
+        self._detecting = True
         self.radios.clear()
+        self.can_start()
         self.note.setText("正在读取本机可用 USB 蓝牙适配器。此步骤不会断开设备。")
 
         def run():
+            if self._dismissed:
+                return
             try:
                 result, error = runtime.adapters(), ""
             except Exception as exc:
@@ -179,8 +203,11 @@ class ScanDialog(QDialog):
         threading.Thread(target=run, daemon=True).start()
 
     def show_devices(self, devices, error):
+        self._detecting = False
         self.radios.clear()
-        self.detect_btn.setEnabled(True)
+        self.can_start()
+        if not self.permitted():
+            return
         if not devices:
             self.radios.addItem("没有可用适配器")
             self.note.setText(error or "未找到状态正常的 USB 蓝牙。可继续用 HOME 批量录入。")
@@ -193,20 +220,28 @@ class ScanDialog(QDialog):
         self.can_start()
 
     def can_start(self):
-        self.start_btn.setEnabled(
-            self.worker is None
-            and self.radios.currentData() is not None
-            and self.consent.isChecked()
-        )
+        ready = self.permitted() and not self._detecting
+        chosen = ready and self.radios.currentData() is not None
+        self.detect_btn.setEnabled(ready)
+        self.radios.setEnabled(ready and self.radios.count() > 0)
+        self.consent.setEnabled(chosen)
+        self.start_btn.setEnabled(chosen and self.consent.isChecked())
 
     def begin(self):
-        if self.worker or not self.consent.isChecked() or self.radios.currentData() is None:
+        if (
+            not self.permitted()
+            or self._detecting
+            or self.worker
+            or not self.consent.isChecked()
+            or self.radios.currentData() is None
+        ):
             return
+        self.stage = "preparing"
+        self.can_start()
         self.started.emit()
         self.mode = self.scope.currentData()
         self.exit_requested = False
         self.error = ""
-        self.stage = "preparing"
         self.frames = 0
         self.received = monotonic()
         self.nav = None
@@ -314,6 +349,10 @@ class ScanDialog(QDialog):
         self.timer.stop()
         self.worker = None
         self.stage = "closed"
+        self.ended.emit()
+        self.consent.setChecked(False)
+        self.radios.clear()
+        self.can_start()
         self.preview.display(None)
         self.cancel_btn.setText("关闭")
         self.partial_btn.hide()
@@ -333,11 +372,10 @@ class ScanDialog(QDialog):
         else:
             self.title.setText("未保存任何图标")
             self.stack.setCurrentWidget(self.setup)
-            self.consent.setChecked(False)
-            self.radios.clear()
-            self.radios.addItem("请重新检测蓝牙")
+            self.scope.setEnabled(False)
+            self.radios.addItem("本次授权已结束。请关闭窗口，重新勾选「启用蓝牙控制」。")
             self.note.setText(error or "没有采集到可用图标，请确认 HOME 有至少两款完整可见的游戏。")
-            self.start_btn.setVisible(code != 20)
+            self.start_btn.hide()
 
     def review(self, error):
         self.stack.setCurrentWidget(self.table)
@@ -432,6 +470,7 @@ class ScanDialog(QDialog):
             self.exit_requested = True
             self.finish()
             return
+        self._dismissed = True
         super().reject()
 
     def closeEvent(self, event):

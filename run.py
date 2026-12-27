@@ -19,6 +19,7 @@ from docklink.widgets import STYLE, brand_icon
 def self_test(app):
     from docklink.bluetooth import runtime
     from docklink.bluetooth.dialog import ScanDialog
+    from docklink.bluetooth.notice import RiskDialog
     from docklink.enroll import HomeDialog, PresetDialog
     from docklink.prints import PRINTS
 
@@ -35,8 +36,16 @@ def self_test(app):
         picker = PresetDialog(win, win.lib)
         sheet = HomeDialog(win, win.demo_frames["a"], win.lib)
         scan = ScanDialog(win, win.lib)
+        risk = RiskDialog(win, enabling=True)
         valid = (
             valid
+            and not win.bt_enabled.isChecked()
+            and not win.scan_btn.isEnabled()
+            and win.bt_info.isEnabled()
+            and risk.cancel_btn.isDefault()
+            and not risk.allow_btn.isDefault()
+            and not scan.detect_btn.isEnabled()
+            and not scan.consent.isChecked()
             and not scan.start_btn.isEnabled()
             and runtime.guard_exe().is_file()
             and "usbipd.msi" in runtime.manifest()
@@ -46,6 +55,7 @@ def self_test(app):
             )
         )
         scan.reject()
+        risk.reject()
         valid = valid and picker.entries.count() == len(PRINTS) > 0 and not sheet.keys
         sheet.reject()
         picker.reject()

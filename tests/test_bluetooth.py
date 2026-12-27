@@ -11,11 +11,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDialog, QLabel
 
 from docklink import ui
 from docklink.bluetooth import dialog, guestvm, runtime, session
+from docklink.bluetooth.notice import RiskDialog
 from docklink.library import Library
 from docklink.scan import HOME, Icon, Navigator, features
 
@@ -199,9 +201,26 @@ class Wizard(unittest.TestCase):
         self.worker.commands = queue.Queue(1)
         self.win = ui.Window(self.library, tray=False)
         self.d = dialog.ScanDialog(self.win, self.library)
+        self.d.ended.connect(self.win.reset_bluetooth)
         self.addCleanup(self.win.close)
 
+    def live(self):
+        self.win.mode = "live"
+        self.win.last = home()
+        self.win.controls()
+
+    def authorize(self):
+        self.live()
+        self.assertFalse(self.win.bt_enabled.isChecked())
+        with patch.object(RiskDialog, "exec", return_value=QDialog.Accepted):
+            self.win.bt_enabled.click()
+        self.assertTrue(self.win.bluetooth_allowed())
+        self.assertTrue(self.win.scan_btn.isEnabled())
+        self.probe.assert_not_called()
+        self.factory.assert_not_called()
+
     def begin(self):
+        self.authorize()
         self.d.show_devices([FAKE], "")
         self.assertFalse(self.d.start_btn.isEnabled())
         self.d.begin()
@@ -222,11 +241,175 @@ class Wizard(unittest.TestCase):
         self.win.start_demo()
         self.win.demo_timer.stop()
         self.assertFalse(self.win.scan_btn.isEnabled())
+        self.assertFalse(self.win.bt_enabled.isChecked())
+        self.assertFalse(self.win.bt_enabled.isEnabled())
+        self.assertTrue(self.win.bt_info.isEnabled())
+        self.assertFalse(self.d.detect_btn.isEnabled())
         self.assertFalse(self.d.start_btn.isEnabled())
         self.assertFalse(self.d.consent.isChecked())
         self.probe.assert_not_called()
         self.factory.assert_not_called()
         self.assertFalse(list(self.root.iterdir()))
+
+    def test_read_only_notice_available_without_capture(self):
+        with patch.object(RiskDialog, "exec", return_value=QDialog.Rejected) as shown:
+            self.win.bt_info.click()
+        shown.assert_called_once()
+        notice = RiskDialog(self.win)
+        self.assertIsNone(notice.allow_btn)
+        body = " ".join(w.text() for w in notice.findChildren(QLabel))
+        for term in (
+            "断开",
+            "有线键鼠",
+            "管理员",
+            "驱动",
+            "防火墙",
+            "误操作",
+            "恢复失败",
+            "手动重启",
+        ):
+            self.assertIn(term, body)
+        self.assertFalse(self.win.bluetooth_allowed())
+        self.win.capture.start.assert_not_called()
+        self.probe.assert_not_called()
+        self.factory.assert_not_called()
+
+    def test_live_requires_manual_check_and_explicit_risk_confirmation(self):
+        self.live()
+        self.assertTrue(self.win.bt_enabled.isEnabled())
+        self.assertFalse(self.win.scan_btn.isEnabled())
+        self.win.bt_enabled.setChecked(True)
+        self.assertFalse(self.win.bluetooth_allowed())
+        self.win.bt_enabled.setChecked(False)
+        with patch.object(RiskDialog, "exec", return_value=QDialog.Rejected):
+            self.win.bt_enabled.click()
+        self.assertFalse(self.win.bt_enabled.isChecked())
+        self.assertFalse(self.win.scan_btn.isEnabled())
+        with patch.object(dialog.ScanDialog, "exec") as open_scan:
+            self.win.auto_enroll()
+            open_scan.assert_not_called()
+        # Direct method calls and late callbacks still cannot start a session.
+        self.d.detect()
+        self.d.show_devices([FAKE], "")
+        self.d.radios.addItem("test", FAKE)
+        self.d.consent.setChecked(True)
+        self.d.begin()
+        self.probe.assert_not_called()
+        self.factory.assert_not_called()
+
+    def test_notice_enter_and_escape_do_not_grant(self):
+        self.live()
+        for key in [Qt.Key_Return, Qt.Key_Escape]:
+
+            def dismiss():
+                QTest.keyClick(self.win.editor, key)
+
+            QTimer.singleShot(0, dismiss)
+            self.win.bt_enabled.click()
+            self.assertFalse(self.win.bt_enabled.isChecked())
+            self.assertFalse(self.win.bluetooth_allowed())
+        self.probe.assert_not_called()
+        self.factory.assert_not_called()
+
+    def test_real_notice_confirmation_only_unlocks_wizard(self):
+        self.live()
+        QTimer.singleShot(0, lambda: self.win.editor.allow_btn.click())
+        self.win.bt_enabled.click()
+        self.assertTrue(self.win.bluetooth_allowed())
+        self.assertTrue(self.win.scan_btn.isEnabled())
+        self.assertFalse(self.library.file.exists())
+        with patch.object(dialog.ScanDialog, "exec", return_value=0):
+            self.win.scan_btn.click()
+        self.assertFalse(self.win.bt_enabled.isChecked())
+        self.assertFalse(self.win.scan_btn.isEnabled())
+        self.probe.assert_not_called()
+        self.factory.assert_not_called()
+
+    def test_stop_during_notice_cannot_grant(self):
+        self.live()
+        QTimer.singleShot(0, self.win.stop)
+        self.win.bt_enabled.click()
+        self.assertFalse(self.win.bluetooth_allowed())
+        self.assertFalse(self.win.bt_enabled.isChecked())
+        self.assertFalse(self.win.scan_btn.isEnabled())
+        self.assertEqual(self.win.mode, "off")
+
+    def test_uncheck_leave_page_and_stop_revoke_permission(self):
+        for revoke in (self.win.bt_enabled.click, lambda: self.win.show_page(1), self.win.stop):
+            self.win.show_page(0)
+            self.authorize()
+            revoke()
+            self.assertFalse(self.win.bt_enabled.isChecked())
+            self.assertFalse(self.win.scan_btn.isEnabled())
+            self.d.detect()
+            self.probe.assert_not_called()
+            self.factory.assert_not_called()
+        self.assertFalse(self.library.file.exists())
+
+    def test_reselecting_a_radio_clears_adapter_consent(self):
+        self.authorize()
+        self.d.show_devices([FAKE, runtime.Adapter("Other", "c" * 64, "7777:2222")], "")
+        self.assertFalse(self.d.consent.isEnabled())
+        self.d.radios.setCurrentIndex(1)
+        self.d.consent.click()
+        self.assertTrue(self.d.start_btn.isEnabled())
+        self.d.radios.setCurrentIndex(2)
+        self.assertFalse(self.d.consent.isChecked())
+        self.assertFalse(self.d.start_btn.isEnabled())
+        self.d.begin()
+        self.factory.assert_not_called()
+
+    def test_manual_detection_then_separate_device_approval(self):
+        self.authorize()
+        wizard = dialog.ScanDialog(self.win, self.library)
+        wizard.ended.connect(self.win.reset_bluetooth)
+        self.probe.return_value = [FAKE]
+        self.assertTrue(wizard.detect_btn.isEnabled())
+        self.assertFalse(wizard.consent.isEnabled())
+        with patch.object(dialog.threading, "Thread") as thread:
+            wizard.detect_btn.click()
+            wizard.detect()
+            thread.assert_called_once()
+            thread.call_args.kwargs["target"]()
+        self.app.processEvents()
+        self.probe.assert_called_once()
+        self.assertTrue(wizard.consent.isEnabled())
+        self.assertFalse(wizard.start_btn.isEnabled())
+        wizard.consent.click()
+        self.factory.assert_not_called()
+        wizard.start_btn.click()
+        self.worker.start.assert_called_once()
+        self.assertFalse(wizard.detect_btn.isEnabled())
+        wizard.finish()
+        wizard.closed("", 0)
+        self.assertFalse(self.win.bluetooth_allowed())
+
+    def test_dismissed_wizard_ignores_pending_detection(self):
+        self.authorize()
+        wizard = dialog.ScanDialog(self.win, self.library)
+        with patch.object(dialog.threading, "Thread") as thread:
+            wizard.detect_btn.click()
+            wizard.reject()
+            thread.call_args.kwargs["target"]()
+        wizard.found.emit([FAKE], "")
+        self.app.processEvents()
+        self.probe.assert_not_called()
+        self.assertEqual(wizard.radios.count(), 0)
+        self.assertFalse(wizard.consent.isEnabled())
+        self.assertFalse(wizard.start_btn.isEnabled())
+        self.factory.assert_not_called()
+
+    def test_failed_attempt_consumes_both_permissions(self):
+        self.begin()
+        self.d.closed("timeout", 0)
+        self.assertFalse(self.win.bt_enabled.isChecked())
+        self.assertFalse(self.d.consent.isChecked())
+        self.assertFalse(self.d.detect_btn.isEnabled())
+        self.d.detect()
+        self.d.show_devices([FAKE], "")
+        self.d.begin()
+        self.probe.assert_not_called()
+        self.worker.start.assert_called_once()
 
     def test_check_two_fresh_frames_then_cancel(self):
         self.begin()
@@ -242,6 +425,7 @@ class Wizard(unittest.TestCase):
         self.assertIsNotNone(self.d.worker)
         self.d.closed("", 0)
         self.assertIsNone(self.d.worker)
+        self.assertFalse(self.win.bluetooth_allowed())
         self.assertFalse(list(self.root.iterdir()))
 
     def test_lost_signal_and_failed_recovery_cannot_commit(self):
@@ -257,6 +441,8 @@ class Wizard(unittest.TestCase):
     def test_explicit_review_required(self):
         self.begin()
         self.review()
+        self.assertFalse(self.win.bluetooth_allowed())
+        self.assertFalse(self.win.bt_enabled.isChecked())
         self.assertFalse(self.library.file.exists())
         self.d.table.item(0, 1).setText("Test game")
         self.assertEqual(self.d.table.item(0, 0).checkState(), Qt.Checked)
@@ -272,8 +458,7 @@ class Wizard(unittest.TestCase):
         self.assertEqual(self.d.table.item(0, 0).checkState(), Qt.Unchecked)
 
     def test_pause_only_on_start_then_resume_passive(self):
-        self.win.mode = "live"
-        self.win.last = home()
+        self.authorize()
         self.win.refresh_tracker()
         old = self.win.track
 
@@ -294,6 +479,7 @@ class Wizard(unittest.TestCase):
         self.assertIsNotNone(self.win.track)
         self.assertIsNone(self.win.editor)
         self.assertIsNone(self.win.scanner)
+        self.assertFalse(self.win.bt_enabled.isChecked())
         self.assertFalse(self.win.publish.isChecked())
 
 

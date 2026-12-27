@@ -33,6 +33,8 @@ QPushButton:pressed {background:#dce7fa;}
 QPushButton#primary {background:#3059df;color:white;border:1px solid #3059df;font-weight:bold;}
 QPushButton#primary:hover {background:#1c42ba;}
 QPushButton#danger {color:#b53145;}
+QPushButton#riskLink {color:#995011; background:transparent; border:0; padding:2px 0;}
+QPushButton#riskLink:hover {color:#703306; text-decoration:underline;}
 QPushButton:disabled, QPushButton#primary:disabled {color:#92a1b6;background:#eef2f8;border-color:#e1e8f3;}
 QLineEdit,QComboBox,QListWidget,QTextEdit {background:white; border:1px solid #d5dfec;
     border-radius:7px; selection-color:#173d9d; selection-background-color:#e2ebff;}
@@ -41,6 +43,7 @@ QListWidget {padding:4px;outline:none;}
 QListWidget::item {padding:9px 7px;border-radius:5px;}
 QListWidget::item:selected {background:#e6eeff;color:#183eaf;}
 QCheckBox {spacing:8px;}
+QCheckBox:disabled {color:#7a899e;}
 QCheckBox::indicator {width:16px;height:16px;}
 QFrame#bar {background:#13233e;border:0;}
 QLabel#brand {color:#ffffff;font: bold 17px "Segoe UI";}
