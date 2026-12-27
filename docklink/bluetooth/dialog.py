@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..home import suggest
+from ..i18n import tr
 from ..prints import PRINTS
 from ..scan import Navigator, features, pairing_page, same_art
 from ..widgets import Picture, button, label, name_box, to_pixmap
@@ -70,15 +71,15 @@ class ScanDialog(QDialog):
         self.frames = 0
         self.received = 0
         self.mode = "home"
-        self.setWindowTitle("蓝牙自动遍历  ·  实验功能")
+        self.setWindowTitle(tr("蓝牙自动遍历  ·  实验功能"))
         self.resize(770, 615)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(12)
         title = QHBoxLayout()
-        self.title = label("蓝牙批量录入", "pageTitle")
+        self.title = label(tr("蓝牙批量录入"), "pageTitle")
         title.addWidget(self.title, 1)
-        self.counter = label("尚未接管蓝牙", "pill")
+        self.counter = label(tr("尚未接管蓝牙"), "pill")
         title.addWidget(self.counter)
         layout.addLayout(title)
         self.stack = QStackedWidget()
@@ -87,37 +88,41 @@ class ScanDialog(QDialog):
         setup = QVBoxLayout(self.setup)
         setup.setContentsMargins(0, 0, 0, 0)
         setup.setSpacing(12)
-        setup.addWidget(label("1   选择遍历范围", "strong"))
+        setup.addWidget(label(tr("1   选择遍历范围"), "strong"))
         self.scope = QComboBox()
-        self.scope.addItem("HOME 游戏栏  ·  自动返回并左右遍历最近游戏", "home")
-        self.scope.addItem("查看更多  ·  手动打开一次游戏列表，再自动逐行向下遍历", "grid")
+        self.scope.addItem(tr("HOME 游戏栏  ·  自动返回并左右遍历最近游戏"), "home")
+        self.scope.addItem(tr("查看更多  ·  手动打开一次游戏列表，再自动逐行向下遍历"), "grid")
         setup.addWidget(self.scope)
-        setup.addWidget(label("2   选择临时借用的 USB 蓝牙适配器", "strong"))
+        setup.addWidget(label(tr("2   选择临时借用的 USB 蓝牙适配器"), "strong"))
         devices = QHBoxLayout()
         self.radios = QComboBox()
-        self.radios.addItem("点击右侧检测可用设备")
+        self.radios.addItem(tr("点击右侧检测可用设备"))
         devices.addWidget(self.radios, 1)
-        self.detect_btn = button("检测蓝牙", self.detect)
+        self.detect_btn = button(tr("检测蓝牙"), self.detect)
         devices.addWidget(self.detect_btn)
         setup.addLayout(devices)
-        setup.addWidget(label("3   等程序提示后进入 HOME → 手柄 → 更改握法／顺序", "strong"))
+        setup.addWidget(label(tr("3   等程序提示后进入 HOME → 手柄 → 更改握法／顺序"), "strong"))
         setup.addWidget(
             label(
-                "停留在 L＋R 配对页。程序只发送配对、返回、HOME 和方向键。扫描完成后先恢复蓝牙，再由你核对和保存图标。",
+                tr(
+                    "停留在 L＋R 配对页。程序只发送配对、返回、HOME 和方向键。扫描完成后先恢复蓝牙，再由你核对和保存图标。"
+                ),
                 "muted",
                 True,
             )
         )
         setup.addWidget(
             label(
-                "首次下载约 620 MB，之后复用已校验的缓存。Windows 会请求管理员授权以临时转接 USB。"
-                "所选适配器上的耳机、鼠标等会断开，请准备有线输入设备。结束后外设可能需要手动重连。"
-                "扫描期间暂停 Steam 同步，结束后需自行重新勾选。",
+                tr(
+                    "首次下载约 620 MB，之后复用已校验的缓存。Windows 会请求管理员授权以临时转接 USB。"
+                    "所选适配器上的耳机、鼠标等会断开，请准备有线输入设备。结束后外设可能需要手动重连。"
+                    "扫描期间暂停 Steam 同步，结束后需自行重新勾选。"
+                ),
                 "muted",
                 True,
             )
         )
-        self.consent = QCheckBox("确认所选适配器，允许本次临时独占并下载缺少的组件")
+        self.consent = QCheckBox(tr("确认所选适配器，允许本次临时独占并下载缺少的组件"))
         setup.addWidget(self.consent)
         setup.addStretch()
         self.stack.addWidget(self.setup)
@@ -125,7 +130,7 @@ class ScanDialog(QDialog):
         self.stack.addWidget(self.preview)
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(
-            ["保存 / 图标", "游戏名称   ·   双击可搜索或输入", "来源"]
+            [tr("保存 / 图标"), tr("游戏名称   ·   双击可搜索或输入"), tr("来源")]
         )
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setColumnWidth(0, 125)
@@ -137,18 +142,18 @@ class ScanDialog(QDialog):
         self.table.itemChanged.connect(self.edited)
         self.stack.addWidget(self.table)
         self.note = label(
-            "仅本次授权有效。关闭窗口或结束遍历后，蓝牙控制会自动关闭。", "muted", True
+            tr("仅本次授权有效。关闭窗口或结束遍历后，蓝牙控制会自动关闭。"), "muted", True
         )
         layout.addWidget(self.note)
         buttons = QHBoxLayout()
-        self.cancel_btn = button("关闭", self.reject)
-        self.partial_btn = button("停止并核对", self.finish)
+        self.cancel_btn = button(tr("关闭"), self.reject)
+        self.partial_btn = button(tr("停止并核对"), self.finish)
         self.partial_btn.hide()
-        self.grid_btn = button("开始扫网格", self.grid, "primary")
+        self.grid_btn = button(tr("开始扫网格"), self.grid, "primary")
         self.grid_btn.hide()
-        self.start_btn = button("开始自动遍历", self.begin, "primary")
+        self.start_btn = button(tr("开始自动遍历"), self.begin, "primary")
         self.start_btn.setEnabled(False)
-        self.save_btn = button("保存勾选项", self.commit, "primary")
+        self.save_btn = button(tr("保存勾选项"), self.commit, "primary")
         self.save_btn.hide()
         buttons.addWidget(self.cancel_btn)
         buttons.addStretch()
@@ -186,7 +191,7 @@ class ScanDialog(QDialog):
         self._detecting = True
         self.radios.clear()
         self.can_start()
-        self.note.setText("正在读取本机可用 USB 蓝牙适配器。此步骤不会断开设备。")
+        self.note.setText(tr("正在读取本机可用 USB 蓝牙适配器。此步骤不会断开设备。"))
 
         def run():
             if self._dismissed:
@@ -209,14 +214,14 @@ class ScanDialog(QDialog):
         if not self.permitted():
             return
         if not devices:
-            self.radios.addItem("没有可用适配器")
-            self.note.setText(error or "未找到状态正常的 USB 蓝牙。可继续用 HOME 批量录入。")
+            self.radios.addItem(tr("没有可用适配器"))
+            self.note.setText(error or tr("未找到状态正常的 USB 蓝牙。可继续用 HOME 批量录入。"))
             return
         if len(devices) > 1:
-            self.radios.addItem("请选择本次使用的蓝牙")
+            self.radios.addItem(tr("请选择本次使用的蓝牙"))
         for i, d in enumerate(devices, 1):
             self.radios.addItem(f"{i}  {d.name}  ·  {d.hardware}", d)
-        self.note.setText("请确认选中的设备。检测本身不会断开蓝牙。")
+        self.note.setText(tr("请确认选中的设备。检测本身不会断开蓝牙。"))
         self.can_start()
 
     def can_start(self):
@@ -247,9 +252,9 @@ class ScanDialog(QDialog):
         self.nav = None
         self.stack.setCurrentWidget(self.preview)
         self.start_btn.hide()
-        self.title.setText("准备手柄连接")
-        self.note.setText("正在准备临时组件…")
-        self.cancel_btn.setText("取消并恢复")
+        self.title.setText(tr("准备手柄连接"))
+        self.note.setText(tr("正在准备临时组件…"))
+        self.cancel_btn.setText(tr("取消并恢复"))
         self.worker = Session(
             self.library.root / "bluetooth-v1", self.radios.currentData(), self.event_received.emit
         )
@@ -264,7 +269,7 @@ class ScanDialog(QDialog):
         if self.worker.stop.is_set():
             return
         if now - self.received > 3:
-            self.finish("未收到新的采集卡画面，已停止遍历。")
+            self.finish(tr("未收到新的采集卡画面，已停止遍历。"))
         elif self.nav:
             try:
                 self.nav.check(now)
@@ -289,15 +294,15 @@ class ScanDialog(QDialog):
         if stage == "check":
             self.frames = 0
         elif stage == "leasing":
-            self.counter.setText("正在转接蓝牙")
+            self.counter.setText(tr("正在转接蓝牙"))
         elif stage == "pairing":
-            self.counter.setText("配对中")
+            self.counter.setText(tr("配对中"))
         elif stage == "paired":
             self.nav = Navigator(self.mode, monotonic())
-            self.title.setText("正在遍历游戏")
+            self.title.setText(tr("正在遍历游戏"))
         elif stage == "restoring":
-            self.title.setText("正在恢复蓝牙")
-            self.counter.setText("等待 Windows 确认")
+            self.title.setText(tr("正在恢复蓝牙"))
+            self.counter.setText(tr("等待 Windows 确认"))
             self.partial_btn.hide()
             self.grid_btn.hide()
 
@@ -316,14 +321,14 @@ class ScanDialog(QDialog):
             key = self.nav.feed(frame, self.received)
             if key:
                 self.worker.commands.put_nowait(key)
-            self.counter.setText(f"已收集 {len(self.nav.icons)} 个图标")
+            self.counter.setText(tr("已收集 {0} 个图标", len(self.nav.icons)))
             self.note.setText(self.nav.message)
             self.partial_btn.setVisible(bool(self.nav.icons))
             self.grid_btn.setVisible(self.nav.phase == "manual")
             if self.nav.done:
                 self.finish()
         except Exception as exc:
-            self.finish(str(exc) or "无法确认菜单，已停止遍历。")
+            self.finish(str(exc) or tr("无法确认菜单，已停止遍历。"))
 
     def grid(self):
         if (
@@ -343,7 +348,7 @@ class ScanDialog(QDialog):
         self.worker.stop.set()
         self.partial_btn.hide()
         self.grid_btn.hide()
-        self.note.setText("正在停止移动并清理临时环境，请稍候…")
+        self.note.setText(tr("正在停止移动并清理临时环境，请稍候…"))
 
     def closed(self, error, code):
         self.timer.stop()
@@ -354,15 +359,15 @@ class ScanDialog(QDialog):
         self.radios.clear()
         self.can_start()
         self.preview.display(None)
-        self.cancel_btn.setText("关闭")
+        self.cancel_btn.setText(tr("关闭"))
         self.partial_btn.hide()
         self.grid_btn.hide()
         if code == 20:
-            self.counter.setText("请检查蓝牙")
+            self.counter.setText(tr("请检查蓝牙"))
         elif code == 0:
-            self.counter.setText("已归还蓝牙")
+            self.counter.setText(tr("已归还蓝牙"))
         else:
-            self.counter.setText("遍历已停止")
+            self.counter.setText(tr("遍历已停止"))
         if self.exit_requested and code != 20:
             super().reject()
             return
@@ -370,22 +375,24 @@ class ScanDialog(QDialog):
         if self.nav and self.nav.icons and code == 0:
             self.review(error)
         else:
-            self.title.setText("未保存任何图标")
+            self.title.setText(tr("未保存任何图标"))
             self.stack.setCurrentWidget(self.setup)
             self.scope.setEnabled(False)
-            self.radios.addItem("本次授权已结束。请关闭窗口，重新勾选「启用蓝牙控制」。")
-            self.note.setText(error or "没有采集到可用图标，请确认 HOME 有至少两款完整可见的游戏。")
+            self.radios.addItem(tr("本次授权已结束。请关闭窗口，重新勾选「启用蓝牙控制」。"))
+            self.note.setText(
+                error or tr("没有采集到可用图标，请确认 HOME 有至少两款完整可见的游戏。")
+            )
             self.start_btn.hide()
 
     def review(self, error):
         self.stack.setCurrentWidget(self.table)
         self.start_btn.hide()
-        self.title.setText(f"核对 {len(self.nav.icons)} 个游戏图标")
-        self.cancel_btn.setText("放弃本次录入")
+        self.title.setText(tr("核对 {0} 个游戏图标", len(self.nav.icons)))
+        self.cancel_btn.setText(tr("放弃本次录入"))
         self.save_btn.show()
         self.note.setText(
-            (error + " 以下是已采集的部分图标。" if error else "")
-            + "只保存勾选的图标。未识别的游戏可手动命名，已有图标默认跳过。"
+            (error + tr(" 以下是已采集的部分图标。") if error else "")
+            + tr("只保存勾选的图标。未识别的游戏可手动命名，已有图标默认跳过。")
         )
         local = []
         try:
@@ -395,7 +402,7 @@ class ScanDialog(QDialog):
                 if t.role == "icon"
             ]
         except (OSError, ValueError, cv2.error) as exc:
-            self.note.setText(f"读取已有模板失败，请检查游戏库。{exc}")
+            self.note.setText(tr("读取已有模板失败，请检查游戏库。{0}", exc))
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.nav.icons))
         names = set()
@@ -422,9 +429,11 @@ class ScanDialog(QDialog):
                 entry = QTableWidgetItem(name)
                 entry.setData(Qt.UserRole, name)
                 self.table.setItem(i, 1, entry)
-                tag = QTableWidgetItem("本地已有" if old else ("预设建议" if guess else "待命名"))
+                tag = QTableWidgetItem(
+                    tr("本地已有") if old else (tr("预设建议") if guess else tr("待命名"))
+                )
                 if repeated:
-                    tag.setText("同名待核对")
+                    tag.setText(tr("同名待核对"))
                 tag.setData(Qt.UserRole, tag.text())
                 tag.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
                 self.table.setItem(i, 2, tag)
@@ -439,7 +448,7 @@ class ScanDialog(QDialog):
             tag.setText(
                 tag.data(Qt.UserRole)
                 if text == item.data(Qt.UserRole)
-                else ("自定义" if text else "待命名")
+                else (tr("自定义") if text else tr("待命名"))
             )
             self.table.item(item.row(), 0).setCheckState(
                 Qt.Checked if item.text().strip() else Qt.Unchecked
@@ -447,7 +456,7 @@ class ScanDialog(QDialog):
         count = sum(
             self.table.item(i, 0).checkState() == Qt.Checked for i in range(self.table.rowCount())
         )
-        self.save_btn.setText(f"保存勾选项（{count}）")
+        self.save_btn.setText(tr("保存勾选项（{0}）", count))
         self.save_btn.setEnabled(bool(count))
 
     def commit(self):

@@ -9,6 +9,7 @@ import numpy as np
 
 from .grid import _widescreen, covered_row, detect_tiles
 from .home import _features, region
+from .i18n import tr
 
 Rect = tuple[float, float, float, float]
 HOME = (107 / 1280, 201 / 720, 256 / 1280, 256 / 720)
@@ -326,10 +327,10 @@ class Navigator:
 
     def __init__(self, mode, now):
         if mode not in ("home", "grid"):
-            raise ValueError("未知的遍历模式。")
+            raise ValueError(tr("未知的遍历模式。"))
         self.mode = mode
         self.phase = "connect"
-        self.message = "正在核对配对页…"
+        self.message = tr("正在核对配对页…")
         self.icons: list[Icon] = []
         self.calibration = HOME
         self.pending = None
@@ -350,7 +351,7 @@ class Navigator:
 
     def check(self, now):
         if not self.done and (now > self.deadline or now > self.limit):
-            raise ValueError("等待菜单或按键响应超时，已停止移动。请确认菜单、信号和手柄连接。")
+            raise ValueError(tr("等待菜单或按键响应超时，已停止移动。请确认菜单、信号和手柄连接。"))
 
     def _set(self, phase, message, now, timeout=7):
         self.phase = phase
@@ -363,7 +364,7 @@ class Navigator:
 
     def _key(self, key, now):
         if self.steps >= 700:
-            raise ValueError("达到本次移动上限，已停止。")
+            raise ValueError(tr("达到本次移动上限，已停止。"))
         self.pending = key
         self.steps += 1
         self.deadline = now + 7
@@ -372,7 +373,7 @@ class Navigator:
 
     def released(self, key, now):
         if key != self.pending or key is None:
-            raise ValueError("手柄响应与预期不符。")
+            raise ValueError(tr("手柄响应与预期不符。"))
         self.pending = None
         self.ready_at = now + (0.52 if key in {"back", "lr", "home"} else 0.23)
         self.deadline = now + 7
@@ -380,8 +381,8 @@ class Navigator:
 
     def start_grid(self, now):
         if self.phase != "manual":
-            raise ValueError("请先等待 HOME 菜单。")
-        self._set("grid", "正在检查「查看更多」网格…", now)
+            raise ValueError(tr("请先等待 HOME 菜单。"))
+        self._set("grid", tr("正在检查「查看更多」网格…"), now)
 
     def _stable(self, scene, boxes=(), samples=()):
         prev = self.last
@@ -407,7 +408,7 @@ class Navigator:
             )
             if found is None:
                 if len(self.icons) >= MAX_ICONS:
-                    raise ValueError("已到达本次图标上限。")
+                    raise ValueError(tr("已到达本次图标上限。"))
                 found = len(self.icons)
                 if image.shape[1] > 256:
                     image = cv2.resize(image, (256, 256), interpolation=cv2.INTER_AREA)
@@ -428,14 +429,14 @@ class Navigator:
             if not self._stable("pair"):
                 return None
             if self.phase == "connect":
-                self._set("paired", "已配对，正在确认手柄…", now)
+                self._set("paired", tr("已配对，正在确认手柄…"), now)
                 return self._key("lr", now)
-            self._set("exit", "正在退出配对页…", now)
+            self._set("exit", tr("正在退出配对页…"), now)
             return self._key("back", now)
         if self.phase in {"paired", "exit"} and controllers_page(frame):
             if not self._stable("controllers"):
                 return None
-            self._set("return", "正在返回 HOME…", now)
+            self._set("return", tr("正在返回 HOME…"), now)
             return self._key("home", now)
         if self.phase == "connect":
             self.last = None
@@ -458,12 +459,14 @@ class Navigator:
             if self.mode == "grid":
                 self._set(
                     "manual",
-                    "请用实体手柄打开 HOME 最右侧的「查看更多」，选中左上角游戏，再点「开始扫网格」。",
+                    tr(
+                        "请用实体手柄打开 HOME 最右侧的「查看更多」，选中左上角游戏，再点「开始扫网格」。"
+                    ),
                     now,
                     150,
                 )
                 return None
-            self._set("left", "正在定位 HOME 游戏栏起点…", now)
+            self._set("left", tr("正在定位 HOME 游戏栏起点…"), now)
             if selected is None and not self.adjusted:
                 self.adjusted = True
                 return self._key("up", now)
@@ -482,13 +485,13 @@ class Navigator:
         if self.phase == "left":
             if not end and not (selected == 0 and boxes[0][0] > 0.055):
                 return self._key("left", now)
-            self._set("right", "正在向右遍历 HOME 游戏栏…", now)
+            self._set("right", tr("正在向右遍历 HOME 游戏栏…"), now)
             self.previous = current
             self.visited.add(current)
         elif end:
-            self._set("done", "已到达末尾或菜单不再移动。", now)
+            self._set("done", tr("已到达末尾或菜单不再移动。"), now)
             return None
         if grid:
-            self.message = "正在逐行向下遍历网格…"
+            self.message = tr("正在逐行向下遍历网格…")
             return self._key("down", now)
         return self._key("right", now)

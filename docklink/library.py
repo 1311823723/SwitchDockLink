@@ -14,6 +14,9 @@ import cv2
 import numpy as np
 
 from .catalog import PRESETS
+from .i18n import tr
+from .titles import title as preset_title
+from .titles import variants
 from .vision import Template
 
 ROLES = {
@@ -63,19 +66,19 @@ def _validate_rect(rect) -> Rect:
         or len(rect) != 4
         or any(not isinstance(n, Real) or isinstance(n, bool) for n in rect)
     ):
-        raise ValueError("框选坐标无效。")
+        raise ValueError(tr("框选坐标无效。"))
     x, y, w, h = map(float, rect)
     if not (
         x >= 0 and y >= 0 and w >= 0.03 and h >= 0.03 and x + w <= 1.00001 and y + h <= 1.00001
     ):
-        raise ValueError("框选区域太小或超出画面，请重新选择。")
+        raise ValueError(tr("框选区域太小或超出画面，请重新选择。"))
     return x, y, w, h
 
 
 def _clean_name(name: str) -> str:
     name = name.strip() if isinstance(name, str) else ""
     if not name or len(name.encode("utf-8")) > 100 or any(ord(c) < 32 for c in name):
-        raise ValueError("请输入有效游戏名，长度不超过 100 个 UTF-8 字节。")
+        raise ValueError(tr("请输入有效游戏名，长度不超过 100 个 UTF-8 字节。"))
     return name
 
 
@@ -83,7 +86,7 @@ def _read_image(path: Path) -> np.ndarray:
     data = np.frombuffer(path.read_bytes(), np.uint8)
     image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
     if image is None:
-        raise ValueError(f"模板图片损坏：{path.name}")
+        raise ValueError(tr("模板图片损坏：{0}", path.name))
     return image
 
 
@@ -96,13 +99,13 @@ def _match_preset(
         if bound == name:
             return key, games[key]
     known = {title.strip().casefold(): key for key, title in games.items()}
-    for title in (name, _PRESET_TITLES.get(name)):
+    for title in variants(name):
         if title:
             for candidate in ("[NS2] " + title, title):
                 key = known.get(candidate.casefold())
                 if key is not None:
                     return key, games[key]
-    return None, "[NS2] " + name
+    return None, "[NS2] " + preset_title(name)
 
 
 class Library:
@@ -111,7 +114,7 @@ class Library:
         self.file = root / "settings.json"
         raw = json.loads(self.file.read_text("utf-8")) if self.file.is_file() else {}
         if not isinstance(raw, dict) or raw.get("version", 1) != 1:
-            raise ValueError("配置文件版本不受支持。")
+            raise ValueError(tr("配置文件版本不受支持。"))
         self.games: dict[str, str] = raw.get("games", {})
         self.presets: dict[str, str] = raw.get("presets", {})
         self.items: list[dict] = raw.get("templates", [])
@@ -126,15 +129,15 @@ class Library:
             or len(self.device) != 2
             or not all(isinstance(s, str) for s in [*self.device, self.steam_dir, self.account])
         ):
-            raise ValueError("配置文件内容损坏。")
+            raise ValueError(tr("配置文件内容损坏。"))
         for key, title in self.games.items():
             if not _uid(key) or not isinstance(title, str) or not title.strip():
-                raise ValueError("游戏资料无效。")
+                raise ValueError(tr("游戏资料无效。"))
         for key, name in self.presets.items():
             if key not in self.games or not isinstance(name, str) or name not in _PRESET_TITLES:
-                raise ValueError("预设与本地游戏的关联无效。")
+                raise ValueError(tr("预设与本地游戏的关联无效。"))
         if len(set(self.presets.values())) != len(self.presets):
-            raise ValueError("同一预设不能关联多个本地游戏。")
+            raise ValueError(tr("同一预设不能关联多个本地游戏。"))
         for item in self.items:
             if (
                 not isinstance(item, dict)
@@ -148,7 +151,7 @@ class Library:
                     else item["game"] not in self.games
                 )
             ):
-                raise ValueError("模板数据无效。")
+                raise ValueError(tr("模板数据无效。"))
             _validate_rect(item.get("rect"))
 
     def save(self) -> None:
@@ -170,18 +173,24 @@ class Library:
     def add_presets(self, names: list[str]) -> list[str]:
         """Enable catalog entries in selection order, committing the whole batch once."""
         if not names:
-            raise ValueError("请至少选择一款预设游戏。")
+            raise ValueError(tr("请至少选择一款预设游戏。"))
         games, bindings = self.games.copy(), self.presets.copy()
         keys = []
         for name in names:
             if not isinstance(name, str) or name not in _PRESET_TITLES:
-                raise ValueError("请选择有效的内置游戏预设。")
+                raise ValueError(tr("请选择有效的内置游戏预设。"))
             key, title = _match_preset(name, games, bindings)
             if key is None:
                 key = uuid4().hex
                 games[key] = _clean_name(title)
             if key in bindings and bindings[key] != name:
-                raise ValueError(f"「{title}」已关联「{bindings[key]}」，请先修改本地显示名。")
+                raise ValueError(
+                    tr(
+                        "「{0}」已关联「{1}」，请先修改本地显示名。",
+                        title,
+                        preset_title(bindings[key]),
+                    )
+                )
             bindings[key] = name
             if key not in keys:
                 keys.append(key)
@@ -198,9 +207,9 @@ class Library:
     def add_game(self, name: str, key: str | None = None) -> str:
         name = _clean_name(name)
         if any(k != key and v.casefold() == name.casefold() for k, v in self.games.items()):
-            raise ValueError("已经有同名游戏。")
+            raise ValueError(tr("已经有同名游戏。"))
         if key is not None and key not in self.games:
-            raise ValueError("找不到这款游戏。")
+            raise ValueError(tr("找不到这款游戏。"))
         key = key or uuid4().hex
         previous = self.games.copy()
         self.games[key] = name
@@ -213,14 +222,14 @@ class Library:
 
     def image_path(self, item: dict) -> Path:
         if not _uid(item["id"]):
-            raise ValueError("无效的模板编号。")
+            raise ValueError(tr("无效的模板编号。"))
         return self.root / "templates" / (item["id"] + ".png")
 
     def add_crop(self, key: str, role: str, frame: np.ndarray, rect) -> None:
         if role in SHARED_ROLES:
             key = ""
         elif role not in ROLES or key not in self.games:
-            raise ValueError("请先添加游戏。")
+            raise ValueError(tr("请先添加游戏。"))
         self._save_crops(frame, self.games, [(key, role, rect)])
 
     def add_home(
@@ -228,7 +237,7 @@ class Library:
     ) -> list[str]:
         """Import one HOME image in a single transaction, preserving existing game IDs."""
         if not games and badge is None:
-            raise ValueError("请至少选择一个游戏图标或运行中标记。")
+            raise ValueError(tr("请至少选择一个游戏图标或运行中标记。"))
         titles, keys = self._resolve_names([name for name, _ in games])
         crops = [(key, "icon", rect) for key, (_, rect) in zip(keys, games)]
         if badge is not None:
@@ -245,7 +254,7 @@ class Library:
             name = _clean_name(name)
             folded = name.casefold()
             if folded in seen:
-                raise ValueError(f"本次录入中游戏名称重复：{name}")
+                raise ValueError(tr("本次录入中游戏名称重复：{0}", name))
             seen.add(folded)
             key = existing.get(folded)
             if key is None:
@@ -257,7 +266,7 @@ class Library:
     def add_icons(self, games: list[tuple[str, Rect, np.ndarray]]) -> list[str]:
         """Commit reviewed, cropped icons from multiple frames in one transaction."""
         if not games:
-            raise ValueError("请勾选要保存的游戏并填写名称。")
+            raise ValueError(tr("请勾选要保存的游戏并填写名称。"))
         titles, keys = self._resolve_names([name for name, _, _ in games])
         crops = [(key, "icon", rect, crop) for key, (_, rect, crop) in zip(keys, games)]
         self._commit_crops(titles, crops)
@@ -273,7 +282,7 @@ class Library:
             or frame.shape[2] != 3
             or not frame.size
         ):
-            raise ValueError("请选择有效的彩色截图。")
+            raise ValueError(tr("请选择有效的彩色截图。"))
         height, width = frame.shape[:2]
         areas = set()
         images = []
@@ -283,7 +292,7 @@ class Library:
             top, bottom = round(y * height), round((y + h) * height)
             area = (left, top, right, bottom)
             if area in areas:
-                raise ValueError("同一区域不能重复录入，请检查图标和运行中标记的位置。")
+                raise ValueError(tr("同一区域不能重复录入，请检查图标和运行中标记的位置。"))
             areas.add(area)
             images.append((key, role, rect, frame[top:bottom, left:right]))
         self._commit_crops(titles, images)
@@ -298,10 +307,12 @@ class Library:
                 or crop.ndim != 3
                 or crop.shape[2] != 3
             ):
-                raise ValueError("请提供有效的彩色图标。")
+                raise ValueError(tr("请提供有效的彩色图标。"))
             if min(crop.shape[:2]) < 12 or cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).std() < 7:
-                label = titles.get(key, ROLES[role][0])
-                raise ValueError(f"「{label}」区域太小或接近纯色。请框住清晰、有辨识度的图案。")
+                label = titles.get(key, tr(ROLES[role][0]))
+                raise ValueError(
+                    tr("「{0}」区域太小或接近纯色。请框住清晰、有辨识度的图案。", label)
+                )
             # The HOME row can scroll. A pixel-identical tile at a new
             # horizontal position is still the same template.
             if role in ("icon", "badge") and any(
@@ -312,7 +323,7 @@ class Library:
                 continue
             ok, data = cv2.imencode(".png", crop)
             if not ok:
-                raise ValueError("无法编码模板。")
+                raise ValueError(tr("无法编码模板。"))
             item = dict(id=uuid4().hex, game=key, role=role, rect=[x, y, w, h])
             pending.append((item, data.tobytes()))
 
@@ -326,7 +337,7 @@ class Library:
             for item, data in pending:
                 path = self.image_path(item)
                 if path.exists():
-                    raise FileExistsError("模板编号冲突，请重试。")
+                    raise FileExistsError(tr("模板编号冲突，请重试。"))
                 created.append(path)
                 atomic_write(path, data)
             self.games = titles
@@ -340,7 +351,7 @@ class Library:
 
     def remove(self, *, game: str | None = None, template: str | None = None):
         if (game is None) == (template is None):
-            raise ValueError("请选择一项。")
+            raise ValueError(tr("请选择一项。"))
         old = self.games, self.items, self.presets
         if game is not None:
             self.games, self.presets = self.games.copy(), self.presets.copy()

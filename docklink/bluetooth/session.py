@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+from ..i18n import tr
 from . import runtime
 from .guestvm import Guest, payload
 
@@ -53,14 +54,14 @@ class Lease:
         while not self.ready.wait(0.12):
             tick()
             if time.monotonic() > until:
-                raise ValueError("等待管理员授权或驱动安装超时。")
+                raise ValueError(tr("等待管理员授权或驱动安装超时。"))
 
     def pulse(self):
         if self.process is None:
             return
         code = self.process.poll()
         if code is not None:
-            raise ValueError(ERRORS.get(code, "蓝牙助手意外退出。"))
+            raise ValueError(tr(ERRORS.get(code, "蓝牙助手意外退出。")))
         if time.monotonic() - self.last_ping > 1:
             self.process.stdin.write(b"pulse\n")
             self.last_ping = time.monotonic()
@@ -92,23 +93,23 @@ class Session(threading.Thread):
     def tick(self):
         runtime.check(self.stop)
         if time.monotonic() - self.pulse_at > 12:
-            raise ValueError("界面未响应，已停止遍历。")
+            raise ValueError(tr("界面未响应，已停止遍历。"))
         self.lease.pulse()
 
     def control(self, guest):
-        self.notify("check", "请在 NS2 手柄菜单打开「更改握法／顺序」，保持 L＋R 画面。")
+        self.notify("check", tr("请在 NS2 手柄菜单打开「更改握法／顺序」，保持 L＋R 画面。"))
         deadline = time.monotonic() + 180
         while not self.attach.wait(0.12):
             self.tick()
             if time.monotonic() > deadline:
-                raise ValueError("未看到 L＋R 页面。请确认采集卡和主机画面。")
+                raise ValueError(tr("未看到 L＋R 页面。请确认采集卡和主机画面。"))
         self.tick()
-        self.notify("leasing", "正在启动临时 USB 转接，请确认 Windows 管理员授权…")
+        self.notify("leasing", tr("正在启动临时 USB 转接，请确认 Windows 管理员授权…"))
         self.lease.start(self.cache, self.radio, self.tick)
         self.tick()
-        self.notify("pairing", "正在配对 Pro 手柄。请停留在 L＋R 页面。")
+        self.notify("pairing", tr("正在配对 Pro 手柄。请停留在 L＋R 页面。"))
         guest.pair(self.radio.hardware, self.notify)
-        self.notify("paired", "已连接，正在检查配对画面…")
+        self.notify("paired", tr("已连接，正在检查配对画面…"))
         while True:
             self.tick()
             guest.healthy()
@@ -125,7 +126,7 @@ class Session(threading.Thread):
         code = None
         try:
             if not runtime.guard_exe().is_file():
-                raise ValueError("找不到 BluetoothLease.exe，请使用完整压缩包或编译助手。")
+                raise ValueError(tr("找不到 BluetoothLease.exe，请使用完整压缩包或编译助手。"))
 
             def update(detail):
                 self.notify("preparing", detail)
@@ -138,12 +139,12 @@ class Session(threading.Thread):
                 self.tick()
                 guest = Guest(work, self.tick)
                 try:
-                    update("正在启动隔离系统，约需一至两分钟。此时蓝牙仍由 Windows 使用。")
+                    update(tr("正在启动隔离系统，约需一至两分钟。此时蓝牙仍由 Windows 使用。"))
                     guest.start()
                     self.control(guest)
                 finally:
                     if self.lease.process is not None:
-                        self.notify("restoring", "正在归还蓝牙并清理临时转接，请稍候…")
+                        self.notify("restoring", tr("正在归还蓝牙并清理临时转接，请稍候…"))
                     try:
                         guest.release()
                     finally:
@@ -157,7 +158,7 @@ class Session(threading.Thread):
             error = str(exc) or type(exc).__name__
         finally:
             if code and (not error or code == 20):
-                error = ERRORS.get(code, "蓝牙助手异常退出，请检查适配器。")
+                error = tr(ERRORS.get(code, "蓝牙助手异常退出，请检查适配器。"))
             if self.lease.process is not None and code is None:
-                error = ERRORS[20]
+                error = tr(ERRORS[20])
             self.notify("closed", (error, code))

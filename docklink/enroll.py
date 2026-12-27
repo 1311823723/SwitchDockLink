@@ -20,7 +20,9 @@ from PySide6.QtWidgets import (
 from .catalog import PRESETS
 from .grid import detect_tiles
 from .home import find_badge, region, suggest
+from .i18n import tr
 from .prints import PRINTS
+from .titles import search_key, search_terms, title
 from .widgets import Picture, button, label, name_box, to_pixmap
 
 
@@ -32,18 +34,18 @@ class PresetDialog(QDialog):
         self.library = library
         self.keys = []
         self.resize(690, 590)
-        self.setWindowTitle("主流预设")
+        self.setWindowTitle(tr("主流预设"))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(12)
-        heading = f"主流预设  ·  {len(PRESETS)} 款"
-        help_text = (
+        heading = tr("主流预设  ·  {0} 款", len(PRESETS))
+        help_text = tr(
             "勾选常玩的游戏。首次使用需在 HOME 批量录入中保存一次「正在游玩」标记。"
             "预设使用图标指纹，地区封面不同时可补录本机图标。"
         )
         if suggestions:
-            heading = f"图标被遮挡  ·  {len(suggestions)} 款候选"
-            help_text = (
+            heading = tr("图标被遮挡  ·  {0} 款候选", len(suggestions))
+            help_text = tr(
                 "仅根据露出的部分推荐，请核对后勾选。这里只启用预设，不保存画面。"
                 "退出用户选择面板，回到完整 HOME 后可录入其他图标和运行标记。"
             )
@@ -51,7 +53,9 @@ class PresetDialog(QDialog):
         layout.addWidget(label(help_text, "muted", True))
         self.search = QLineEdit()
         self.search.setPlaceholderText(
-            "在候选中搜索" if suggestions else "搜索中英文名或简称，例如 王泪、MKW、动森"
+            tr("在候选中搜索")
+            if suggestions
+            else tr("搜索简繁中文、英文、日文或简称，例如 王泪、MKW、动森")
         )
         layout.addWidget(self.search)
         self.entries = QListWidget()
@@ -61,11 +65,13 @@ class PresetDialog(QDialog):
         catalog = {p.name: p for p in PRESETS}
         for name in suggestions or catalog:
             p = catalog[name]
-            text = f"{p.name}    ·    {p.english}"
+            text = title(p.name)
+            if text != p.english:
+                text += f"    ·    {p.english}"
             saved = p.name in enabled
-            item = QListWidgetItem(("已启用    " if saved else "") + text)
+            item = QListWidgetItem((tr("已启用    ") if saved else "") + text)
             item.setData(Qt.UserRole, p.name)
-            item.setData(Qt.UserRole + 1, " ".join((text, *p.aliases)).casefold())
+            item.setData(Qt.UserRole + 1, search_terms(p))
             item.setToolTip(library.display_name(p.name))
             if suggestions:
                 strip = region(frame, suggestions[name])
@@ -77,11 +83,11 @@ class PresetDialog(QDialog):
             else:
                 item.setCheckState(Qt.Unchecked)
             self.entries.addItem(item)
-        self.note = label("只添加到本地库。请在 Steam 设置中单独更新快捷方式。", "muted", True)
+        self.note = label(tr("只添加到本地库。请在 Steam 设置中单独更新快捷方式。"), "muted", True)
         bar = QHBoxLayout()
         bar.addWidget(self.note, 1)
-        bar.addWidget(button("取消", self.reject))
-        self.save_btn = button("启用所选", self.commit, "primary")
+        bar.addWidget(button(tr("取消"), self.reject))
+        self.save_btn = button(tr("启用所选"), self.commit, "primary")
         bar.addWidget(self.save_btn)
         layout.addLayout(bar)
         self.search.textChanged.connect(self.filter)
@@ -94,8 +100,9 @@ class PresetDialog(QDialog):
         return (self.entries.item(i) for i in range(self.entries.count()))
 
     def filter(self, text):
+        needle = search_key(text)
         for item in self.items():
-            item.setHidden(text.strip().casefold() not in item.data(Qt.UserRole + 1))
+            item.setHidden(needle not in item.data(Qt.UserRole + 1))
 
     def chosen(self):
         return [item.data(Qt.UserRole) for item in self.items() if item.checkState() == Qt.Checked]
@@ -103,7 +110,7 @@ class PresetDialog(QDialog):
     def refresh(self):
         n = len(self.chosen())
         self.save_btn.setEnabled(n > 0)
-        self.save_btn.setText(f"启用所选 ({n})")
+        self.save_btn.setText(tr("启用所选 ({0})", n))
 
     def commit(self):
         try:
@@ -155,16 +162,18 @@ class HomeDialog(QDialog):
         self.has_badge = any(t["role"] == "badge" for t in library.items)
         self.rows = []
         self.keys = []
-        self.setWindowTitle("HOME 批量录入")
+        self.setWindowTitle(tr("HOME 批量录入"))
         screen = self.screen().availableGeometry()
         self.resize(min(1100, screen.width() - 48), min(660, screen.height() - 80))
         main = QVBoxLayout(self)
         main.setContentsMargins(20, 18, 20, 18)
         main.setSpacing(12)
-        main.addWidget(label("从 HOME 录入游戏", "pageTitle"))
+        main.addWidget(label(tr("从 HOME 录入游戏"), "pageTitle"))
         main.addWidget(
             label(
-                "先启动任意游戏，按 HOME 保留「正在游玩」标记。核对蓝框中的图标和右侧名称，只勾选要保存的游戏。",
+                tr(
+                    "先启动任意游戏，按 HOME 保留「正在游玩」标记。核对蓝框中的图标和右侧名称，只勾选要保存的游戏。"
+                ),
                 "muted",
                 True,
             )
@@ -178,14 +187,14 @@ class HomeDialog(QDialog):
         left.addWidget(self.sheet, 1)
         left.addWidget(
             label(
-                "漏掉图标时，拖框选中整个正方形。运行标记只框图标下方的完整文字和底色。",
+                tr("漏掉图标时，拖框选中整个正方形。运行标记只框图标下方的完整文字和底色。"),
                 "tiny",
                 True,
             )
         )
         actions = QHBoxLayout()
-        actions.addWidget(button("选区加为图标", self.manual_icon))
-        actions.addWidget(button("选区设为运行标记", self.manual_badge))
+        actions.addWidget(button(tr("选区加为图标"), self.manual_icon))
+        actions.addWidget(button(tr("选区设为运行标记"), self.manual_badge))
         actions.addStretch()
         left.addLayout(actions)
 
@@ -196,8 +205,8 @@ class HomeDialog(QDialog):
         right.setContentsMargins(14, 14, 14, 14)
         right.setSpacing(8)
         body.addWidget(card)
-        right.addWidget(label(f"游戏名称  ·  {len(PRESETS)} 款离线预设", "strong"))
-        right.addWidget(label("可搜中英文名、简称，或直接填写好友看到的名称。", "tiny", True))
+        right.addWidget(label(tr("游戏名称  ·  {0} 款离线预设", len(PRESETS)), "strong"))
+        right.addWidget(label(tr("可用四种语言搜索，也可直接填写好友看到的名称。"), "tiny", True))
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.NoFrame)
@@ -209,9 +218,9 @@ class HomeDialog(QDialog):
         self.fields.setAlignment(Qt.AlignTop)
         self.scroll.setWidget(entries)
         right.addWidget(self.scroll, 1)
-        right.addWidget(label("通用运行标记", "strong"))
+        right.addWidget(label(tr("通用运行标记"), "strong"))
         badge_row = QHBoxLayout()
-        self.use_badge = QCheckBox("保存这个标记")
+        self.use_badge = QCheckBox(tr("保存这个标记"))
         self.use_badge.setEnabled(False)
         self.badge_view = label()
         badge_row.addWidget(self.use_badge)
@@ -219,22 +228,24 @@ class HomeDialog(QDialog):
         badge_row.addStretch()
         right.addLayout(badge_row)
         self.tip = label(
-            "已校准，可沿用本机标记。"
+            tr("已校准，可沿用本机标记。")
             if self.has_badge
-            else "可先保存图标。首次识别前需用带「正在游玩」的 HOME 画面校准一次标记。",
+            else tr("可先保存图标。首次识别前需用带「正在游玩」的 HOME 画面校准一次标记。"),
             "muted",
             True,
         )
         right.addWidget(self.tip)
         footer = QHBoxLayout()
-        self.note = label("只保存在本机。保存后请检查空闲模板和 Steam 快捷方式。", "muted", True)
+        self.note = label(
+            tr("只保存在本机。保存后请检查空闲模板和 Steam 快捷方式。"), "muted", True
+        )
         footer.addWidget(self.note, 1)
-        self.badge_only = button("仅保存标记", self.save_badge)
+        self.badge_only = button(tr("仅保存标记"), self.save_badge)
         self.badge_only.setEnabled(False)
         self.use_badge.toggled.connect(self.badge_only.setEnabled)
         footer.addWidget(self.badge_only)
-        footer.addWidget(button("取消", self.reject))
-        self.save_btn = button("保存所选", self.commit, "primary")
+        footer.addWidget(button(tr("取消"), self.reject))
+        self.save_btn = button(tr("保存所选"), self.commit, "primary")
         footer.addWidget(self.save_btn)
         main.addLayout(footer)
         for b in self.findChildren(QPushButton):
@@ -244,7 +255,7 @@ class HomeDialog(QDialog):
             self.add_row(rect)
         if not boxes:
             self.note.setText(
-                "未定位到完整的一排图标。请框选单个图标，再点「选区加为图标」，可重复操作。"
+                tr("未定位到完整的一排图标。请框选单个图标，再点「选区加为图标」，可重复操作。")
             )
         found = [(rect, r) for rect in boxes if (r := find_badge(frame, rect))]
         if len(found) == 1:
@@ -275,16 +286,16 @@ class HomeDialog(QDialog):
     def manual_icon(self):
         rect = self.sheet.selection()
         if not rect:
-            self.note.setText("请先拖框选中一个完整的游戏图标。")
+            self.note.setText(tr("请先拖框选中一个完整的游戏图标。"))
             return
         h, w = self.frame.shape[:2]
         width, height = rect[2] * w, rect[3] * h
         if min(width, height) < 32 or not 0.82 <= width / height <= 1.2:
-            self.note.setText("请沿图标四边框选一个完整正方形，避开外侧的高亮边框。")
+            self.note.setText(tr("请沿图标四边框选一个完整正方形，避开外侧的高亮边框。"))
             return
         self.add_row(rect)
         self.rows[-1][1].setFocus()
-        self.note.setText("已加到列表末尾。请填写名称，可继续框选下一个图标。")
+        self.note.setText(tr("已加到列表末尾。请填写名称，可继续框选下一个图标。"))
         if self.sheet.badge is None and (badge := find_badge(self.frame, rect)):
             self.suggest_badge(rect, badge)
 
@@ -292,7 +303,7 @@ class HomeDialog(QDialog):
         confident = find_badge(self.frame, tile, require_edge=True) == rect
         self.show_badge(rect, confident and not self.has_badge)
         if not confident:
-            self.tip.setText("标记边缘与封面相近。请确认小图是系统的运行标记后，手动勾选保存。")
+            self.tip.setText(tr("标记边缘与封面相近。请确认小图是系统的运行标记后，手动勾选保存。"))
 
     def show_badge(self, rect, checked):
         self.sheet.badge = rect
@@ -305,15 +316,15 @@ class HomeDialog(QDialog):
                 148, 36, Qt.KeepAspectRatio, Qt.SmoothTransformation
             )
         )
-        self.tip.setText("请确认黄框内是「正在游玩」等运行标记。每种语言和布局只需校准一次。")
+        self.tip.setText(tr("请确认黄框内是「正在游玩」等运行标记。每种语言和布局只需校准一次。"))
 
     def manual_badge(self):
         rect = self.sheet.selection()
         if not rect or rect[2] < 0.03 or rect[3] < 0.03:
-            self.note.setText("请框选图标下方完整的运行标记文字，并保留少量底色。")
+            self.note.setText(tr("请框选图标下方完整的运行标记文字，并保留少量底色。"))
             return
         self.show_badge(rect, True)
-        self.note.setText("请核对右下方标记预览。只需保存一次，所有图标共用。")
+        self.note.setText(tr("请核对右下方标记预览。只需保存一次，所有图标共用。"))
 
     def save_badge(self):
         if self.use_badge.isChecked():

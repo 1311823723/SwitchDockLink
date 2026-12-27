@@ -22,7 +22,14 @@ try {
     if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
         throw 'The .NET Framework 4.x C# compiler (csc.exe) is required.'
     }
-    & $compiler /nologo /target:winexe /optimize+ "/out:$holder" 'native\Holder.cs'
+    $icon = Join-Path $build 'icon.ico'
+    $iconArgs = @()
+    if (-not $HolderOnly) {
+        & python -m scripts.windows_icon
+        if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
+        $iconArgs = @("/win32icon:$icon")
+    }
+    & $compiler /nologo /target:winexe /optimize+ @iconArgs "/out:$holder" 'native\Holder.cs'
     if ($LASTEXITCODE -ne 0) { throw "Holder compilation failed ($LASTEXITCODE)." }
     & $compiler /nologo /target:exe /platform:x64 /optimize+ /r:System.Management.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll "/out:$guard" 'native\BluetoothLease.cs'
     if ($LASTEXITCODE -ne 0) { throw "Bluetooth helper compilation failed ($LASTEXITCODE)." }
@@ -38,15 +45,18 @@ try {
         '--name', 'SwitchDockLink', '--specpath', $build,
         '--workpath', (Join-Path $build 'pyinstaller'), '--distpath', $dist
     )
-    $icon = Join-Path $build 'icon.ico'
+    foreach ($file in @('en.json', 'ja.json', 'zh_TW.json')) {
+        $arguments += @('--add-data', "$root/docklink/locales/$file;docklink/locales")
+    }
+    foreach ($file in @('switchdocklink.svg', 'tray.svg', 'chevron.svg')) {
+        $arguments += @('--add-data', "$root/docklink/assets/$file;docklink/assets")
+    }
     foreach ($file in @('pinned.json', 'guest/setup.sh', 'guest/pair.sh', 'guest/gamepad.py')) {
         $source = Join-Path $root "docklink/bluetooth/$file"
         $dest = if ($file.StartsWith('guest/')) { 'docklink/bluetooth/guest' } else { 'docklink/bluetooth' }
         $arguments += @('--add-data', "$source;$dest")
     }
-    & python -c "import os; os.environ['QT_QPA_PLATFORM']='offscreen'; from PySide6.QtWidgets import QApplication; from docklink.widgets import brand_icon; app=QApplication([]); raise SystemExit(not brand_icon().pixmap(128,128).save('build/icon.ico','ICO'))"
-    if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
-    if (Test-Path -LiteralPath $icon -PathType Leaf) { $arguments += @('--icon', $icon) }
+    $arguments += @('--icon', $icon)
     foreach ($module in @(
         'torch', 'torchvision', 'tensorflow', 'keras', 'scipy', 'pandas', 'sklearn',
         'matplotlib', 'IPython', 'notebook', 'pytest', 'tkinter', 'PyQt5', 'PyQt6',

@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from .grid import covered_row, detect_tiles
+from .i18n import tr
 from .prints import PRINTS
 
 if TYPE_CHECKING:
@@ -167,7 +168,7 @@ class HomeMatcher:
             x, y, w, h = sample.rect
             if sample.role == "icon":
                 if not sample.game_id:
-                    raise ValueError("游戏图标缺少游戏标识。")
+                    raise ValueError(tr("游戏图标缺少游戏标识。"))
                 # Ignore the original slot, since the HOME row can scroll.
                 shape = round(y * height), round(w * width), round(h * height)
                 if min(shape[1:]) >= 24:

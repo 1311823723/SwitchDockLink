@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>SwitchDockLink</title>
+  <rect y="2" width="16" height="12" rx="3" fill="#0c2145"/>
+  <path fill="#25ddff" d="M4 2H3a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h1Z"/>
+  <path fill="#ff585c" d="M12 2h1a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-1Z"/>
+  <g fill="#091938">
+    <circle cx="2" cy="6" r="1.25"/><circle cx="14" cy="10" r="1.25"/>
+    <path d="M1 9h2v1H1zM13 6h2v1h-2z"/>
+  </g>
+  <g fill="none" stroke-linecap="round" stroke-width="1.25" transform="translate(8 8) rotate(-45)">
+    <path stroke="#86fff4" d="M-1-1.6h-1a1.6 1.6 0 1 0 0 3.2h1"/>
+    <path stroke="#fff" d="M1-1.6h1a1.6 1.6 0 1 1 0 3.2H1M-1.45 0h2.9"/>
+  </g>
+</svg>

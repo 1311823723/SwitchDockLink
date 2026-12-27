@@ -432,6 +432,36 @@ class AppTests(unittest.TestCase):
         self.assertIsNone(w.last)
         self.assertEqual(bridge.play.call_count, 3)
 
+    def test_language_changes_do_not_restart_capture_or_send_steam_updates(self):
+        from docklink.i18n import language, tr
+        from docklink.widgets import apply_language
+
+        self.addCleanup(apply_language, language())
+        w = self.window
+        keys, bridge = self.prepare_live()
+        self.emit("a", 2)
+        w.publish.click()
+        original_name = w.now.text()
+        tracker = w.track
+        calls = list(bridge.mock_calls)
+        before = self.lib.file.read_bytes()
+        for code in ("ja", "zh_TW", "en", "zh_CN"):
+            w.language_box.setCurrentIndex(w.language_box.findData(code))
+            self.assertEqual(w.mode, "live")
+            self.assertIs(w.track, tracker)
+            self.assertEqual(w.current, keys["a"])
+            self.assertEqual(w.now.text(), original_name)
+            self.assertEqual(w.badge.text(), tr("正在采集"))
+            self.assertTrue(w.publish.isChecked())
+            self.assertFalse(w.bt_enabled.isChecked())
+            self.assertTrue(w.heartbeat.isActive())
+            self.assertEqual(w.devices.currentData(), self.device)
+            self.assertEqual(self.lib.file.read_bytes(), before)
+        self.inputs.assert_called_once()
+        w.capture.start.assert_called_once()
+        w.capture.stop.assert_not_called()
+        self.assertEqual(bridge.mock_calls, calls)
+
     def test_home_registration_disarms_live_sync_until_manually_rearmed(self):
         w = self.window
         keys, bridge = self.prepare_live()

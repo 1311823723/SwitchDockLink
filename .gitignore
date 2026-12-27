@@ -29,6 +29,7 @@ bluetooth-v1/
 *.whl
 config.json
 settings.json
+language.txt
 *.png
 !docs/preview.png
 !docs/presets.png

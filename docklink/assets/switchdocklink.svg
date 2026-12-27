@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>SwitchDockLink</title>
+  <defs>
+    <linearGradient id="aqua" x2="0" y2="1">
+      <stop stop-color="#52f1ff"/><stop offset="0.55" stop-color="#08cffe"/><stop offset="1" stop-color="#0098f5"/>
+    </linearGradient>
+    <linearGradient id="coral" x2="0" y2="1">
+      <stop stop-color="#ff8269"/><stop offset="0.55" stop-color="#ff5159"/><stop offset="1" stop-color="#ec2952"/>
+    </linearGradient>
+    <linearGradient id="screen" x2="0.34" y2="1">
+      <stop stop-color="#28509a"/><stop offset="1" stop-color="#102654"/>
+    </linearGradient>
+    <linearGradient id="stick" x2="0" y2="1">
+      <stop stop-color="#375278"/><stop offset="1" stop-color="#101f3c"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="45" width="250" height="166" rx="44" fill="#09172f" stroke="#cfecff" stroke-width="4"/>
+  <path fill="url(#aqua)" d="M46 52h13v152H46a36 36 0 0 1-36-36V88a36 36 0 0 1 36-36Z"/>
+  <path fill="url(#coral)" d="M210 52h-13v152h13a36 36 0 0 0 36-36V88a36 36 0 0 0-36-36Z"/>
+  <rect x="66" y="57" width="124" height="142" rx="14" fill="url(#screen)"/>
+  <path fill="#4185d5" fill-opacity=".17" d="M80 57h96L66 168V71q0-14 14-14Z"/>
+  <g fill="#081932">
+    <circle cx="35" cy="98" r="17"/><circle cx="221" cy="158" r="17"/>
+    <rect x="30" y="141" width="10" height="34" rx="3"/>
+    <rect x="18" y="153" width="34" height="10" rx="3"/>
+    <circle cx="221" cy="85" r="5.6"/><circle cx="221" cy="111" r="5.6"/>
+    <circle cx="208" cy="98" r="5.6"/><circle cx="234" cy="98" r="5.6"/>
+  </g>
+  <g fill="url(#stick)">
+    <circle cx="35" cy="97" r="12"/><circle cx="221" cy="157" r="12"/>
+  </g>
+  <g fill="none" stroke-linecap="round" stroke-width="15" transform="translate(128 128) rotate(-43)">
+    <path stroke="#74ffe8" d="M-11-24h-22a24 24 0 0 0 0 48h22"/>
+    <path stroke="#fff" d="M11-24h22a24 24 0 0 1 0 48H11"/>
+    <path stroke="#fff" d="M-24 0h48"/>
+  </g>
+</svg>

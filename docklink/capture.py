@@ -13,6 +13,8 @@ from PySide6.QtMultimedia import (
     QVideoSink,
 )
 
+from .i18n import tr
+
 
 def _identity(device: QCameraDevice) -> tuple[str, str]:
     if device.isNull():
@@ -28,12 +30,12 @@ def list_devices() -> list[tuple[str, str]]:
 
 def _bgr(image: QImage) -> np.ndarray:
     if image.isNull():
-        raise ValueError("采集卡返回了空画面")
+        raise ValueError(tr("采集卡返回了空画面"))
     if image.width() > 1280:
         image = image.scaledToWidth(1280, Qt.TransformationMode.SmoothTransformation)
     image = image.convertToFormat(QImage.Format.Format_BGR888)
     if image.isNull():
-        raise ValueError("画面格式转换失败")
+        raise ValueError(tr("画面格式转换失败"))
     # Qt pads scanlines to a word boundary. Never publish a view into Qt memory.
     return np.ndarray(
         (image.height(), image.width(), 3),
@@ -47,7 +49,7 @@ class Capture(QObject):
     """One explicitly selected video input, with no audio or automatic retries."""
 
     frame = Signal(object)
-    failed = Signal(str)
+    failed = Signal(object)  # Retain a translated message when switching UI language.
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -65,20 +67,20 @@ class Capture(QObject):
         """Only call in response to the user's explicit start action."""
         self.stop()
         if not device_id or not description or not description.strip():
-            self.failed.emit("请先选择要使用的采集卡。")
+            self.failed.emit(tr("请先选择要使用的采集卡。"))
             return
         try:
             selection = (device_id, description)
             matches = [d for d in QMediaDevices.videoInputs() if _identity(d) == selection]
             if len(matches) != 1:
-                self.failed.emit("无法唯一确认所选采集卡，请刷新设备并重新选择。")
+                self.failed.emit(tr("无法唯一确认所选采集卡，请刷新设备并重新选择。"))
                 return
 
             self._selection = selection
             session = self._session = QMediaCaptureSession(self)
             camera = self._camera = QCamera(matches[0], session)
             if _identity(camera.cameraDevice()) != selection:
-                self._fail("视频设备与所选采集卡不一致，已取消启动。")
+                self._fail(tr("视频设备与所选采集卡不一致，已取消启动。"))
                 return
             sink = self._sink = QVideoSink(session)
             session.setCamera(camera)
@@ -91,9 +93,9 @@ class Capture(QObject):
             self._timeout.start()
             camera.start()
             if self._camera is camera and camera.error() != QCamera.Error.NoError:
-                self._fail(f"无法启动采集卡。{camera.errorString()}")
+                self._fail(tr("无法启动采集卡。{0}", camera.errorString()))
         except (RuntimeError, TypeError, ValueError, OSError) as exc:
-            self._fail(f"无法启动采集卡。{exc}")
+            self._fail(tr("无法启动采集卡。{0}", exc))
 
     @Slot()
     def stop(self) -> None:
@@ -116,22 +118,22 @@ class Capture(QObject):
     @Slot()
     def _stalled(self) -> None:
         if self._camera is not None:
-            self._fail("8 秒内未收到有效画面。请检查采集卡连接、权限和设备占用。")
+            self._fail(tr("8 秒内未收到有效画面。请检查采集卡连接、权限和设备占用。"))
 
     @Slot()
     def _error(self) -> None:
         if self._camera is not None and self.sender() is self._camera:
-            self._fail(f"采集卡出错，已停止采集。{self._camera.errorString()}")
+            self._fail(tr("采集卡出错，已停止采集。{0}", self._camera.errorString()))
 
     @Slot(bool)
     def _active_changed(self, active: bool) -> None:
         if not active and self._camera is not None and self.sender() is self._camera:
-            self._fail("采集卡已断开或停止工作，请检查后重新启动。")
+            self._fail(tr("采集卡已断开或停止工作，请检查后重新启动。"))
 
     @Slot()
     def _device_changed(self) -> None:
         if self._camera is not None and self.sender() is self._camera:
-            self._fail("视频设备发生变化，已停止采集。请重新选择设备。")
+            self._fail(tr("视频设备发生变化，已停止采集。请重新选择设备。"))
 
     @Slot()
     def _receive(self) -> None:
@@ -144,7 +146,7 @@ class Capture(QObject):
         self._next_frame = now + 0.25
         try:
             if _identity(self._camera.cameraDevice()) != self._selection:
-                self._fail("视频设备与所选采集卡不一致，已停止采集。")
+                self._fail(tr("视频设备与所选采集卡不一致，已停止采集。"))
                 return
             video = self._sink.videoFrame()
             if not video.isValid():
@@ -152,7 +154,7 @@ class Capture(QObject):
             # Qt handles the native pixel format. Skip the preview's selfie mirror.
             pixels = _bgr(video.toImage())
         except (RuntimeError, TypeError, ValueError, BufferError, MemoryError) as exc:
-            self._fail(f"无法读取采集画面。{exc}")
+            self._fail(tr("无法读取采集画面。{0}", exc))
             return
         self._timeout.start()
         self.frame.emit(pixels)

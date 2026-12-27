@@ -15,6 +15,8 @@ from ctypes import wintypes as wt
 from dataclasses import dataclass
 from pathlib import Path
 
+from .i18n import tr
+
 if os.name == "nt":
     import winreg
 
@@ -67,7 +69,7 @@ def list_accounts(steam_dir: Path) -> list[str]:
             and not p.is_junction()
         ]
     except OSError as e:
-        raise SteamError(f"无法列出 Steam 用户目录：{e}") from e
+        raise SteamError(tr("无法列出 Steam 用户目录：{0}", e)) from e
     return sorted(users, key=lambda x: (x != active, int(x)))
 
 
@@ -117,22 +119,22 @@ if os.name == "nt":
 
 def _running() -> bool:
     if os.name != "nt":
-        raise SteamError("Steam 同步仅支持 Windows。")
+        raise SteamError(tr("Steam 同步仅支持 Windows。"))
     snap = _snapshot(2, 0)  # TH32CS_SNAPPROCESS
     if snap == _invalid:
-        raise SteamError("无法检查 Steam 进程，已停止操作。")
+        raise SteamError(tr("无法检查 Steam 进程，已停止操作。"))
     try:
         proc = _ProcessEntry()
         proc.size = ct.sizeof(proc)
         ok = _first(snap, ct.byref(proc))
         if not ok:
-            raise SteamError("无法读取进程列表，已停止操作。")
+            raise SteamError(tr("无法读取进程列表，已停止操作。"))
         while ok:
             if proc.name.casefold() == "steam.exe":
                 return True
             ok = _next(snap, ct.byref(proc))
         if ct.get_last_error() != 18:  # ERROR_NO_MORE_FILES
-            raise SteamError("无法确认 Steam 已退出，已停止操作。")
+            raise SteamError(tr("无法确认 Steam 已退出，已停止操作。"))
         return False
     finally:
         _close(snap)
@@ -146,7 +148,10 @@ class _Lease:
         self.handle = _pipe(r"\\.\pipe\DockLink." + game_id, 0x80002, 0x09, 1, 128, 128, 0, None)
         if self.handle == _invalid:
             raise SteamError(
-                f"无法创建本地状态通道（{ct.get_last_error()}），请检查是否已运行另一个 DockLink。"
+                tr(
+                    "无法创建本地状态通道（{0}），请检查是否已运行另一个 DockLink。",
+                    ct.get_last_error(),
+                )
             )
         self.started = time.monotonic()
         self.connected = False
@@ -240,7 +245,7 @@ def _parse(data: bytes) -> tuple[list[_KV], list[_KV]]:
             raise ValueError()
         return roots, entries
     except (ValueError, IndexError) as e:
-        raise SteamError("无法安全解析 shortcuts.vdf，文件损坏或包含不支持的格式。") from e
+        raise SteamError(tr("无法安全解析 shortcuts.vdf，文件损坏或包含不支持的格式。")) from e
 
 
 def _string(key: bytes, value: str = "") -> _KV:
@@ -322,35 +327,35 @@ def _index(entries: list[_KV], holder: Path) -> tuple[dict[str, _Shortcut], set[
             or name.kind != 1
             or int.from_bytes(appid.value, "little") < 0x80000000
         ):
-            raise SteamError("DockLink 快捷方式有冲突或格式不正确，请检查 Steam 游戏库。")
+            raise SteamError(tr("DockLink 快捷方式有冲突或格式不正确，请检查 Steam 游戏库。"))
         directory = fields.get(b"startdir")
         if not directory or directory.kind != 1 or directory.value not in expected_dirs:
-            raise SteamError("DockLink 快捷方式的工作目录已被修改。")
+            raise SteamError(tr("DockLink 快捷方式的工作目录已被修改。"))
         for key in (b"shortcutpath", b"flatpakappid", b"devkitgameid"):
             if key in fields and (fields[key].kind != 1 or fields[key].value != b"\0"):
-                raise SteamError("DockLink 快捷方式包含额外启动目标，已停止操作。")
+                raise SteamError(tr("DockLink 快捷方式包含额外启动目标，已停止操作。"))
         for key in (b"devkit", b"devkitoverrideappid"):
             if key in fields and (fields[key].kind != 2 or fields[key].value != bytes(4)):
-                raise SteamError("DockLink 快捷方式的启动设置已被修改。")
+                raise SteamError(tr("DockLink 快捷方式的启动设置已被修改。"))
         try:
             title = name.value[:-1].decode("utf-8")
         except UnicodeError as e:
-            raise SteamError("DockLink 快捷方式名称编码无效。") from e
+            raise SteamError(tr("DockLink 快捷方式名称编码无效。")) from e
         managed[game_id] = _Shortcut(row, name, title, int.from_bytes(appid.value, "little"))
     if any(s.app_id in conflicts for s in managed.values()):
-        raise SteamError("Steam 快捷方式 ID 冲突，已停止操作。")
+        raise SteamError(tr("Steam 快捷方式 ID 冲突，已停止操作。"))
     return managed, used
 
 
 def _validate_game_id(game_id: str):
     if not isinstance(game_id, str) or not re.fullmatch("[0-9a-f]{32}", game_id):
-        raise SteamError("无效的 DockLink 游戏编号。")
+        raise SteamError(tr("无效的 DockLink 游戏编号。"))
 
 
 class SteamBridge:
     def __init__(self, steam_dir: Path, account: str, holder: Path):
         if not isinstance(account, str) or not re.fullmatch("[1-9][0-9]{0,9}", account):
-            raise SteamError("请选择有效的 Steam 用户。")
+            raise SteamError(tr("请选择有效的 Steam 用户。"))
         self.steam_dir = Path(steam_dir).resolve()
         self.account = account
         self.holder = Path(holder).resolve()
@@ -366,14 +371,14 @@ class SteamBridge:
 
     def _read(self) -> bytes | None:
         if not self._folder.parent.is_dir():
-            raise SteamError("找不到该 Steam 用户目录，请先登录一次 Steam。")
+            raise SteamError(tr("找不到该 Steam 用户目录，请先登录一次 Steam。"))
         if self._file.resolve() != self._file:
-            raise SteamError("Steam 快捷方式目录含重定向，已停止操作。")
+            raise SteamError(tr("Steam 快捷方式目录含重定向，已停止操作。"))
         try:
             with self._file.open("rb") as f:
                 data = f.read(_MAX_SIZE + 1)
             if len(data) > _MAX_SIZE:
-                raise SteamError("shortcuts.vdf 过大，已停止操作。")
+                raise SteamError(tr("shortcuts.vdf 过大，已停止操作。"))
             return data
         except FileNotFoundError:
             return None
@@ -387,11 +392,11 @@ class SteamBridge:
                 managed, _ = _index(_parse(data)[1], self.holder)
                 return {gid: s.title for gid, s in managed.items()}
             except OSError as e:
-                raise SteamError(f"读取 Steam 快捷方式失败：{e}") from e
+                raise SteamError(tr("读取 Steam 快捷方式失败：{0}", e)) from e
 
     def _require_closed(self):
         if self.is_running():
-            raise SteamError("请先从 Steam 菜单完全退出 Steam，再同步快捷方式。")
+            raise SteamError(tr("请先从 Steam 菜单完全退出 Steam，再同步快捷方式。"))
 
     def _write(self, before: bytes | None, after: bytes) -> Path | None:
         self._folder.mkdir(exist_ok=True)
@@ -406,7 +411,7 @@ class SteamBridge:
                 f.flush()
                 os.fsync(f.fileno())
             if temp.read_bytes() != after:
-                raise SteamError("快捷方式写入校验失败，原文件未修改。")
+                raise SteamError(tr("快捷方式写入校验失败，原文件未修改。"))
             if before is not None:
                 backup = self._file.with_name(f"shortcuts.vdf.docklink-{time.time_ns()}.bak")
                 with backup.open("xb") as f:
@@ -414,10 +419,10 @@ class SteamBridge:
                     f.flush()
                     os.fsync(f.fileno())
                 if backup.read_bytes() != before:
-                    raise SteamError("Steam 快捷方式备份校验失败，原文件未修改。")
+                    raise SteamError(tr("Steam 快捷方式备份校验失败，原文件未修改。"))
             self._require_closed()
             if self._read() != before:
-                raise SteamError("Steam 快捷方式刚刚被修改，请重新同步。")
+                raise SteamError(tr("Steam 快捷方式刚刚被修改，请重新同步。"))
             os.replace(temp, self._file)
             return backup
         finally:
@@ -430,7 +435,7 @@ class SteamBridge:
             try:
                 self._require_closed()
                 if games and (not self.holder.is_file() or self.holder.suffix.lower() != ".exe"):
-                    raise SteamError("未找到 DockLink 状态程序，请检查程序安装目录。")
+                    raise SteamError(tr("未找到 DockLink 状态程序，请检查程序安装目录。"))
                 for gid, title in games.items():
                     _validate_game_id(gid)
                     if (
@@ -439,7 +444,7 @@ class SteamBridge:
                         or any(ord(c) < 32 for c in title)
                         or len(title.encode("utf-8")) > 255
                     ):
-                        raise SteamError("Steam 显示名称为空、过长或含控制字符。")
+                        raise SteamError(tr("Steam 显示名称为空、过长或含控制字符。"))
 
                 before = self._read()
                 roots, entries = _parse(_EMPTY if before is None else before)
@@ -461,13 +466,13 @@ class SteamBridge:
                     row.key = str(i).encode("ascii")
                 after = _pack(roots)
                 if len(after) > _MAX_SIZE:
-                    raise SteamError("同步后 shortcuts.vdf 过大，已停止操作。")
+                    raise SteamError(tr("同步后 shortcuts.vdf 过大，已停止操作。"))
                 check, _ = _index(_parse(after)[1], self.holder)
                 if {gid: s.title for gid, s in check.items()} != games:
-                    raise SteamError("Steam 快捷方式校验失败，已停止操作。")
+                    raise SteamError(tr("Steam 快捷方式校验失败，已停止操作。"))
                 return self._write(before, after)
             except (OSError, UnicodeError) as e:
-                raise SteamError(f"同步 Steam 快捷方式失败：{e}") from e
+                raise SteamError(tr("同步 Steam 快捷方式失败：{0}", e)) from e
 
     def play(self, game_id: str) -> bool:
         """Launch a known shortcut. Repeated calls keep a live session intact."""
@@ -475,26 +480,28 @@ class SteamBridge:
             _validate_game_id(game_id)
             try:
                 if not self.is_running() or active_account() != self.account:
-                    raise SteamError("请启动 Steam 并登录已配置的用户。")
+                    raise SteamError(tr("请启动 Steam 并登录已配置的用户。"))
                 retry = self._game == game_id
                 if retry:
                     if self._lease.healthy():
                         return False
                     if self._retried:
-                        raise SteamError("Steam 未能保持快捷方式运行。请检查游戏库并重新启用同步。")
+                        raise SteamError(
+                            tr("Steam 未能保持快捷方式运行。请检查游戏库并重新启用同步。")
+                        )
                 self.stop()
                 steam = self.steam_dir / "steam.exe"
                 if not steam.is_file() or not self.holder.is_file():
-                    raise SteamError("找不到 Steam 或 DockLink 状态程序。")
+                    raise SteamError(tr("找不到 Steam 或 DockLink 状态程序。"))
                 registered = find_steam()
                 if not registered or registered.resolve() != self.steam_dir:
-                    raise SteamError("当前 Steam 安装目录与配置不一致。")
+                    raise SteamError(tr("当前 Steam 安装目录与配置不一致。"))
                 data = self._read()
                 if data is None:
-                    raise SteamError("请先同步 Steam 快捷方式。")
+                    raise SteamError(tr("请先同步 Steam 快捷方式。"))
                 managed, _ = _index(_parse(data)[1], self.holder)
                 if game_id not in managed:
-                    raise SteamError("尚未为这款游戏同步 Steam 快捷方式。")
+                    raise SteamError(tr("尚未为这款游戏同步 Steam 快捷方式。"))
                 launch_id = (managed[game_id].app_id << 32) | 0x02000000
                 self._lease = _Lease(game_id)
                 self._game = game_id
@@ -505,7 +512,7 @@ class SteamBridge:
                 self.stop()
                 if isinstance(e, SteamError):
                     raise
-                raise SteamError(f"启动 Steam 快捷方式失败：{e}") from e
+                raise SteamError(tr("启动 Steam 快捷方式失败：{0}", e)) from e
 
     def stop(self):
         with self._lock:

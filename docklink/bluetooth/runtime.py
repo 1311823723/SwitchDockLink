@@ -13,6 +13,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from ..i18n import tr
+
 ASSETS = Path(__file__).parent
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 QEMU = "qemu-system-x86_64.exe"
@@ -58,17 +60,17 @@ def fetch(folder, name, spec, stop):
         req = Request(spec["url"], headers={"User-Agent": "SwitchDockLink-Bluetooth/1"})
         with urlopen(req, timeout=32) as src, tmp.open("xb") as out:
             if not src.geturl().startswith("https://"):
-                raise ValueError("下载来源必须使用 HTTPS。")
+                raise ValueError(tr("下载来源必须使用 HTTPS。"))
             while chunk := src.read(256 * 1024):
                 check(stop)
                 out.write(chunk)
                 if out.tell() > 550 * 1024 * 1024:
-                    raise ValueError("下载文件超过大小限制。")
+                    raise ValueError(tr("下载文件超过大小限制。"))
         if not valid(tmp, spec["digest"], stop):
-            raise ValueError(f"{name} 校验失败，未运行。请重试或检查下载地址。")
+            raise ValueError(tr("{0} 校验失败，未运行。请重试或检查下载地址。", name))
         os.replace(tmp, dest)
     except OSError as exc:
-        raise ValueError(f"无法下载 {name}。请检查网络或磁盘空间后重试。{exc}") from exc
+        raise ValueError(tr("无法下载 {0}。请检查网络或磁盘空间后重试。{1}", name, exc)) from exc
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -124,13 +126,13 @@ def prepare(folder, stop, progress):
     files = manifest()
     check(stop)
     folder.mkdir(parents=True, exist_ok=True)
-    progress("正在校验本机组件，缺少的文件将从官方源下载…")
+    progress(tr("正在校验本机组件，缺少的文件将从官方源下载…"))
     with ThreadPoolExecutor(6) as pool:
         tasks = [pool.submit(fetch, folder, name, spec, stop) for name, spec in files.items()]
         try:
             for i, task in enumerate(as_completed(tasks), 1):
                 task.result()
-                progress(f"已校验 {i} / {len(files)} 个组件，首次下载约 620 MB")
+                progress(tr("已校验 {0} / {1} 个组件，首次下载约 620 MB", i, len(files)))
         finally:
             for task in tasks:
                 task.cancel()
@@ -140,7 +142,7 @@ def prepare(folder, stop, progress):
 
 def unpack(cache, work, stop, progress):
     # Recreate from the verified archives, never trust a left-over extracted executable.
-    progress("正在解包隔离环境，蓝牙仍由 Windows 使用…")
+    progress(tr("正在解包隔离环境，蓝牙仍由 Windows 使用…"))
     system = Path(os.environ["SystemRoot"]) / "System32"
     extract = work / "extract"
     commands = [
@@ -158,7 +160,7 @@ def unpack(cache, work, stop, progress):
         if step:
             tool = next(extract.rglob("7z.exe"), None)
             if not tool:
-                raise ValueError("无法解包 7-Zip，请检查安装权限。")
+                raise ValueError(tr("无法解包 7-Zip，请检查安装权限。"))
             commands.append(
                 [
                     tool,
@@ -179,7 +181,7 @@ def unpack(cache, work, stop, progress):
             commands[step], cwd=work, capture_output=True, creationflags=HIDDEN, timeout=120
         )
         if result.returncode:
-            raise ValueError(f"解包蓝牙组件失败（{result.returncode}）。")
+            raise ValueError(tr("解包蓝牙组件失败（{0}）。", result.returncode))
     check(stop)
     if not (work / "QEMU" / QEMU).is_file():
-        raise ValueError("缺少 QEMU 可执行文件。")
+        raise ValueError(tr("缺少 QEMU 可执行文件。"))

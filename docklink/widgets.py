@@ -1,9 +1,10 @@
 """Small Qt components shared by the preview and template editor."""
 
 import numpy as np
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QLibraryInfo, QLocale, QRect, Qt, QTranslator
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QCompleter,
     QDialog,
@@ -14,8 +15,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .brand import ASSETS
 from .catalog import PRESETS
+from .i18n import Message, language, set_language, tr, translated
 from .library import ROLES, SHARED_ROLES
+from .titles import search_key, search_terms
 
 STYLE = """
 QWidget {color:#1b2a42; font: 10pt "Microsoft YaHei UI"; }
@@ -51,33 +55,60 @@ QPushButton#nav {color:#b6c5dd;background:transparent;border:0;padding:10px 13px
 QPushButton#nav:checked {color:white;background:#2d4163;}
 QPushButton#nav:hover {color:white;}
 QLabel#version {color:#a0b4d6;font:12px "Segoe UI";}
+QComboBox#language {background:#233654; color:#f4f7fc; border:1px solid #506480;
+    padding:4px 8px; border-radius:7px; min-height:22px; font-size:13px;}
+QComboBox#language:hover, QComboBox#language:focus {border-color:#a3c1ff;}
+QComboBox::drop-down {border:0; width:24px;}
+QComboBox::down-arrow {image:url("@CHEVRON@"); width:10px; height:7px;}
+QComboBox#language QAbstractItemView {background:white; color:#1b2a42; selection-background-color:#e2ebff; selection-color:#173d9d;}
 QLabel#footer {color:#4d6485;font-size:12px;}
 QProgressBar {background:#e8eef7;border:0;border-radius:3px; min-height:6px;max-height:6px;}
 QProgressBar::chunk {background:#14ad9a;border-radius:3px;}
 QToolTip {background:#192b47;color:white;border:none;padding:5px;}
-"""
+""".replace("@CHEVRON@", (ASSETS / "chevron.svg").as_posix())
 
 
-def brand_icon():
-    pix = QPixmap(128, 128)
-    pix.fill(Qt.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor("#3059df"))
-    p.drawRoundedRect(0, 0, 128, 128, 30, 30)
-    p.setPen(QPen(QColor("#fff"), 10, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    p.setBrush(Qt.NoBrush)
-    p.drawRoundedRect(24, 29, 80, 58, 11, 11)
-    p.drawLine(49, 102, 79, 102)
-    p.setPen(QPen(QColor("#6ff1d7"), 10, Qt.SolidLine, Qt.RoundCap))
-    p.drawLine(50, 58, 78, 58)
-    p.end()
-    return QIcon(pix)
+UI_FONTS = {
+    "zh_CN": "Microsoft YaHei UI",
+    "en": "Segoe UI",
+    "ja": "Yu Gothic UI",
+    "zh_TW": "Microsoft JhengHei UI",
+}
+
+
+def apply_language(code: str):
+    """Switch Qt's own standard buttons, app fonts and local strings together."""
+    app = QApplication.instance()
+    set_language(code)
+    QLocale.setDefault(QLocale(code))
+    previous = getattr(app, "_docklink_translator", None)
+    if previous is not None:
+        app.removeTranslator(previous)
+        previous.deleteLater()
+    app._docklink_translator = None
+    if code != "en":
+        translator = QTranslator(app)
+        if translator.load(f"qtbase_{code}", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(translator)
+            app._docklink_translator = translator
+    app.setStyleSheet(STYLE.replace("Microsoft YaHei UI", UI_FONTS[code]))
+
+
+class Caption(QLabel):
+    """Retain only localized messages. Never use displayed text as a translation key."""
+
+    def setText(self, text):
+        self.message = text if isinstance(text, Message) else None
+        super().setText(translated(text))
+
+    def retranslate(self):
+        if self.message is not None:
+            self.setText(self.message)
 
 
 def label(text="", kind="", wrap=False):
-    obj = QLabel(text)
+    obj = Caption()
+    obj.setText(text)
     obj.setTextFormat(Qt.PlainText)
     obj.setObjectName(kind)
     obj.setWordWrap(wrap)
@@ -86,6 +117,7 @@ def label(text="", kind="", wrap=False):
 
 def button(text, action, kind=""):
     b = QPushButton(text)
+    b.message = text
     b.setObjectName(kind)
     b.setCursor(Qt.PointingHandCursor)
     b.clicked.connect(lambda _checked=False: action())
@@ -182,21 +214,20 @@ class Picture(QWidget):
             for dx in range(-7, 8):
                 for dy in range(-3, 3):
                     p.drawPoint(cx + dx * 26, cy + dy * 26)
-            p.setPen(QPen(QColor("#79e6d4"), 3, Qt.SolidLine, Qt.RoundCap))
-            p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(cx - 27, cy - 29, 54, 37, 6, 6)
-            p.drawLine(cx - 10, cy + 15, cx + 10, cy + 15)
-            p.drawLine(cx - 5, cy - 10, cx + 5, cy - 10)
+            self.windowIcon().paint(p, QRect(cx - 40, cy - 43, 80, 80))
             p.setPen(QColor("#f2f6ff"))
-            p.setFont(QFont("Microsoft YaHei UI", 12, QFont.DemiBold))
-            p.drawText(r.translated(0, 23), Qt.AlignCenter, "采集已关闭")
+            p.setFont(QFont(UI_FONTS[language()], 12, QFont.DemiBold))
+            p.drawText(r.translated(0, 23), Qt.AlignCenter, tr("采集已关闭"))
             p.setPen(QColor("#9faec7"))
-            p.setFont(QFont("Microsoft YaHei UI", 9))
-            p.drawText(r.translated(0, 52), Qt.AlignCenter, "可先试用演示，或导入一张截图")
+            p.setFont(QFont(UI_FONTS[language()], 9))
+            p.drawText(r.translated(0, 52), Qt.AlignCenter, tr("可先试用演示，或导入一张截图"))
         p.end()
 
 
 class _NameCompleter(QCompleter):
+    def splitPath(self, text):
+        return [search_key(text)]
+
     def pathFromIndex(self, index):
         return index.data(Qt.DisplayRole)
 
@@ -210,14 +241,14 @@ def name_box(library):
     search_role = Qt.UserRole + 1
     for key, name in library.games.items():
         box.addItem(name, key)
-        box.setItemData(box.count() - 1, name, search_role)
+        box.setItemData(box.count() - 1, search_key(name), search_role)
     for p in PRESETS:
         name = library.display_name(p.name)
         i = box.findText(name)
         if i < 0:
             i = box.count()
             box.addItem(name)
-        box.setItemData(i, " ".join((name, p.name, p.english, *p.aliases)), search_role)
+        box.setItemData(i, search_key(name) + " " + search_terms(p), search_role)
         box.setItemData(i, p.english, Qt.ToolTipRole)
     comp = _NameCompleter(box.model(), box)
     comp.setCompletionRole(search_role)
@@ -226,14 +257,14 @@ def name_box(library):
     comp.setCompletionMode(QCompleter.PopupCompletion)
     box.setCompleter(comp)
     box.setCurrentIndex(-1)
-    box.lineEdit().setPlaceholderText("搜索预设或输入自定义名称")
+    box.lineEdit().setPlaceholderText(tr("搜索预设或输入自定义名称"))
     return box
 
 
 class CropDialog(QDialog):
     def __init__(self, parent, frame, library, key=None):
         super().__init__(parent)
-        self.setWindowTitle("从画面添加识别模板")
+        self.setWindowTitle(tr("从画面添加识别模板"))
         self.resize(850, 610)
         self.library = library
         self.frame = frame
@@ -248,10 +279,10 @@ class CropDialog(QDialog):
             self.game.setCurrentIndex(-1)
         self.role = QComboBox()
         for k, (name, _) in ROLES.items():
-            self.role.addItem(name, k)
-        bar.addWidget(label("游戏"))
+            self.role.addItem(tr(name), k)
+        bar.addWidget(label(tr("游戏")))
         bar.addWidget(self.game, 2)
-        bar.addWidget(label("模板用途"))
+        bar.addWidget(label(tr("模板用途")))
         bar.addWidget(self.role, 1)
         layout.addLayout(bar)
         self.tip = label("", "muted", True)
@@ -260,24 +291,24 @@ class CropDialog(QDialog):
         self.picture.display(frame)
         layout.addWidget(self.picture, 1)
         row = QHBoxLayout()
-        self.note = label("在画面上按住鼠标左键拖出一个矩形。", "muted", True)
+        self.note = label(tr("在画面上按住鼠标左键拖出一个矩形。"), "muted", True)
         row.addWidget(self.note, 1)
-        row.addWidget(button("取消", self.reject))
-        row.addWidget(button("保存选区", self.commit, "primary"))
+        row.addWidget(button(tr("取消"), self.reject))
+        row.addWidget(button(tr("保存选区"), self.commit, "primary"))
         layout.addLayout(row)
         self.role.currentIndexChanged.connect(self.update_tip)
         self.update_tip()
 
     def update_tip(self):
         role = self.role.currentData()
-        self.tip.setText(ROLES[role][1])
+        self.tip.setText(tr(ROLES[role][1]))
         self.game.setEnabled(role not in SHARED_ROLES)
 
     def commit(self):
         role = self.role.currentData()
         rect = self.picture.selection()
         if not rect:
-            self.note.setText("请先框选要识别的区域。")
+            self.note.setText(tr("请先框选要识别的区域。"))
             return
         new_key = None
         try:
@@ -307,16 +338,16 @@ class CropDialog(QDialog):
         slider = QSlider(Qt.Horizontal)
         slider.setRange(0, len(frames) - 1)
         slider.setValue(len(frames) - 1)
-        count = label("最新一帧", "tiny")
+        count = label(tr("最新一帧"), "tiny")
 
         def seek(n):
             self.frame = frames[n]
             self.picture.start = self.picture.end = None
             self.picture.display(self.frame)
-            count.setText(f"第 {n + 1} / {len(frames)} 帧")
+            count.setText(tr("第 {0} / {1} 帧", n + 1, len(frames)))
 
         slider.valueChanged.connect(seek)
-        controls.addWidget(label("最近画面", "muted"))
+        controls.addWidget(label(tr("最近画面"), "muted"))
         controls.addWidget(slider, 1)
         controls.addWidget(count)
         self.layout().insertLayout(3, controls)

@@ -8,12 +8,14 @@ from pathlib import Path
 if "--self-test" in sys.argv:
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
-from PySide6.QtCore import QLibraryInfo, QLockFile, QTranslator
+from PySide6.QtCore import QLocale, QLockFile
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from docklink.brand import brand_icon
+from docklink.i18n import LANGUAGES, catalog, language, preference, tr
 from docklink.library import Library, data_dir, holder_path
 from docklink.ui import Window
-from docklink.widgets import STYLE, brand_icon
+from docklink.widgets import apply_language
 
 
 def self_test(app):
@@ -24,7 +26,16 @@ def self_test(app):
     from docklink.prints import PRINTS
 
     with tempfile.TemporaryDirectory() as folder:
+        apply_language("zh_CN")
         win = Window(Library(Path(folder)), tray=False)
+        for code in LANGUAGES:
+            catalog(code)  # Fail before showing any dialog if the package is incomplete.
+            win.language_box.setCurrentIndex(win.language_box.findData(code))
+            if language() != code or win.tabs[0].text() != tr("监测台"):
+                return 1
+            if code != "en" and app._docklink_translator is None:
+                return 1
+        win.language_box.setCurrentIndex(win.language_box.findData("zh_CN"))
         win.start_demo()
         win.demo_timer.stop()
         seen = [win.current]
@@ -67,28 +78,27 @@ def self_test(app):
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("SwitchDockLink")
-    translator = QTranslator(app)
-    translator.load("qtbase_zh_CN", QLibraryInfo.path(QLibraryInfo.TranslationsPath))
-    app.installTranslator(translator)
     app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
     app.setWindowIcon(brand_icon())
     if "--self-test" in sys.argv:
         return self_test(app)
     try:
         root = data_dir()
+        apply_language(preference(root, QLocale.system().uiLanguages()))
         root.mkdir(exist_ok=True, parents=True)
         lock = QLockFile(str(root / "instance.lock"))
         if not lock.tryLock(100):
             QMessageBox.information(
                 None,
                 "SwitchDockLink",
-                "程序已在运行，请查看系统托盘。若没有其他实例，请检查数据目录是否可写。",
+                tr("程序已在运行，请查看系统托盘。若没有其他实例，请检查数据目录是否可写。"),
             )
             return 1
         win = Window(Library(root))
     except Exception as exc:
-        QMessageBox.critical(None, "SwitchDockLink", "无法读取本地配置，未启动采集。\n" + str(exc))
+        QMessageBox.critical(
+            None, "SwitchDockLink", tr("无法读取本地配置，未启动采集。\n{0}", str(exc))
+        )
         return 1
     app.aboutToQuit.connect(win.stop)
     win.show()

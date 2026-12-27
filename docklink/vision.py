@@ -13,6 +13,8 @@ import cv2
 import numpy as np
 
 from .home import HomeMatcher, PresetHit
+from .i18n import tr
+from .titles import title as preset_title
 
 
 @dataclass(frozen=True)
@@ -56,16 +58,16 @@ def _resize(image, size):
 
 def _validate(sample: Template):
     if sample.role not in (*_ROLES, "icon", "badge"):
-        raise ValueError(f"未知模板类型 {sample.role}")
+        raise ValueError(tr("未知模板类型 {0}", sample.role))
     if sample.role not in ("idle", "launch", "badge") and not sample.game_id:
-        raise ValueError("游戏模板缺少游戏标识")
+        raise ValueError(tr("游戏模板缺少游戏标识"))
     if not 0 < sample.threshold <= 1:
-        raise ValueError("匹配阈值必须大于 0 且不超过 1")
+        raise ValueError(tr("匹配阈值必须大于 0 且不超过 1"))
     if not _valid_image(sample.image):
-        raise ValueError("模板必须为非空的 8 位 BGR 图像")
+        raise ValueError(tr("模板必须为非空的 8 位 BGR 图像"))
     x, y, w, h = sample.rect
     if not (x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= 1.00001 and y + h <= 1.00001):
-        raise ValueError("模板矩形超出画面")
+        raise ValueError(tr("模板矩形超出画面"))
 
 
 class _Pattern:
@@ -134,7 +136,7 @@ class Tracker:
 
     def __init__(self, templates: Iterable[Template], clear_seconds: float = 30, *, presets=None):
         if not isfinite(clear_seconds) or clear_seconds < 0:
-            raise ValueError("断流等待时间无效")
+            raise ValueError(tr("断流等待时间无效"))
         samples = list(templates)
         for sample in samples:
             _validate(sample)
@@ -159,7 +161,7 @@ class Tracker:
 
     def update(self, frame: np.ndarray | None, now: float) -> Reading:
         if not isfinite(now):
-            raise ValueError("时间必须是有限数值")
+            raise ValueError(tr("时间必须是有限数值"))
         gap = now - self._signal if self._signal is not None else 0.0
         if gap > _GAP or gap < 0:
             self._counts.clear()
@@ -170,7 +172,7 @@ class Tracker:
 
         if frame is not None:
             if not _valid_image(frame):
-                raise ValueError("画面必须为非空的 8 位 BGR 图像")
+                raise ValueError(tr("画面必须为非空的 8 位 BGR 图像"))
             source = frame
             frame = _resize(frame, _SIZE)
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -181,12 +183,12 @@ class Tracker:
             self._counts.clear()
             if gap >= self._clear:
                 self._current = self._candidate = None
-            detail = "暂时黑屏或断流，保留状态" if self._current else "等待视频信号"
+            detail = tr("暂时黑屏或断流，保留状态") if self._current else tr("等待视频信号")
             return Reading(self._current, self._candidate, detail, 0.0)
 
         self._signal = now
         if not (self._patterns or self._home.groups or self._home.badges or self._home.presets):
-            return Reading(None, None, "请打开主流预设或 HOME 批量录入", 0.0)
+            return Reading(None, None, tr("请打开主流预设或 HOME 批量录入"), 0.0)
         hits = {role: [] for role in _ROLES}
         score = 0.0
         for p in self._patterns:
@@ -212,49 +214,51 @@ class Tracker:
             self._candidate = selected
             self._expires = now + _CANDIDATE_LIFE
 
-        detail = "保持已确认的游戏" if self._current else "等待识别游戏"
+        detail = tr("保持已确认的游戏") if self._current else tr("等待识别游戏")
         if (
             (self._home.groups or self._home.presets)
             and not self._home.badges
             and not self._current
         ):
-            detail = "请在 HOME 批量录入中校准一次运行标记"
+            detail = tr("请在 HOME 批量录入中校准一次运行标记")
         action = None
         if conflict or (idle and (game or launch)):
-            detail = "模板冲突，暂不切换"
+            detail = tr("模板冲突，暂不切换")
             self._candidate = None
         elif game:
             action = ("game", game)
-            detail = "检测到游戏特征"
+            detail = tr("检测到游戏特征")
         elif self._home.unknown is not None:
             action = ("unknown", None)
             self._candidate = None
             name = self._home.unknown
             detail = (
-                f"可在主流预设启用「{name}」" if name else "运行中的图标未确认，请用 HOME 批量录入"
+                tr("可在主流预设启用「{0}」", preset_title(name))
+                if name
+                else tr("运行中的图标未确认，请用 HOME 批量录入")
             )
         elif idle:
             action = ("idle", None)
-            detail = "正在确认空闲状态"
+            detail = tr("正在确认空闲状态")
         elif tied:
-            detail = "选中图标相似，未确定候选"
+            detail = tr("选中图标相似，未确定候选")
         elif selected:
-            detail = "已选中，等待启动" if self._candidate else "正在确认选中图标"
+            detail = tr("已选中，等待启动") if self._candidate else tr("正在确认选中图标")
         elif launch and self._candidate:
             action = ("launch", self._candidate)
-            detail = "正在确认启动"
+            detail = tr("正在确认启动")
         elif self._candidate:
-            detail = "等待启动标志"
+            detail = tr("等待启动标志")
 
         count = self._repeat("action", action)
         if action and action[0] == "unknown" and count >= 3:
             self._current = None
         elif action and action[0] == "idle" and count >= 3:
             self._current = None
-            detail = "已确认空闲"
+            detail = tr("已确认空闲")
         elif action and action[1] and count >= 2:
             self._current = action[1]
             if action[0] == "launch" or title:
                 self._candidate = None
-            detail = "已确认游戏"
+            detail = tr("已确认游戏")
         return Reading(self._current, self._candidate, detail, score)
